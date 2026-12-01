@@ -59,8 +59,11 @@ h1{font-size:19px !important;font-weight:640 !important;padding:0 !important;mar
 h2{font-size:15px !important;font-weight:600 !important;}
 h3,[data-testid="stHeading"] h3{
   font-size:12.5px !important;font-weight:600 !important;color:var(--text) !important;
-  letter-spacing:0;margin:2px 0 8px 0 !important;padding:0 0 7px 0;
-  border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:7px;
+  letter-spacing:0;margin:22px 0 14px 0 !important;padding:0 0 9px 0;
+  border-bottom:1px solid var(--line);display:flex;align-items:center;gap:7px;
+}
+[data-testid="stVerticalBlock"]>div:first-child h3,[data-testid="stVerticalBlock"]>div:first-child [data-testid="stHeading"] h3{
+  margin-top:4px !important;
 }
 h4{font-size:11px !important;font-weight:600 !important;letter-spacing:.06em;
   text-transform:uppercase;color:var(--text-3) !important;margin:10px 0 6px !important;}
@@ -72,7 +75,7 @@ code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);color:v
   border:1px solid var(--line);border-radius:4px;padding:1px 5px;}
 
 /* ── 竖向节奏：压缩 Streamlit 默认的 1rem 间隙 ── */
-[data-testid="stVerticalBlock"]{gap:.55rem;}
+[data-testid="stVerticalBlock"]{gap:.7rem;}
 [data-testid="stHorizontalBlock"]{gap:.9rem;}
 
 /* ── 指标：压成统计条 ── */
@@ -125,7 +128,7 @@ code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);color:v
 
 /* ── 代码 / JSON ── */
 pre{background:var(--sunken) !important;border:1px solid var(--line-soft) !important;
-  border-radius:6px !important;font-family:var(--mono) !important;}
+  border-radius:6px !important;font-family:var(--mono) !important;padding:9px 12px !important;}
 pre code{background:none !important;border:0;color:var(--text-2) !important;font-size:11.5px !important;}
 [data-testid="stCode"]{background:transparent;}
 
@@ -278,14 +281,16 @@ _CARDS = """
 .ac-block{border:1px solid var(--line);border-radius:8px;background:var(--surface);
   padding:10px 13px;}
 .ac-block .h{font-size:11.5px;font-weight:600;color:var(--text);display:flex;gap:6px;
-  align-items:center;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--line-soft);}
+  align-items:center;margin-bottom:2px;padding-bottom:9px;border-bottom:1px solid var(--line);}
 .ac-block .h .n{font-family:var(--mono);font-size:10px;color:var(--text-3);
   background:var(--surface-2);border:1px solid var(--line);border-radius:3px;padding:0 4px;}
 .ac-block ul{margin:0;padding-left:2px;list-style:none;}
-.ac-block li{font-size:12.5px;line-height:1.6;color:var(--text-2);padding:4px 0 4px 16px;position:relative;}
+.ac-block li{font-size:12.5px;line-height:1.6;color:var(--text-2);padding:7px 0 7px 16px;position:relative;}
+.ac-block li:first-child{padding-top:9px;}
 .ac-block li+li{border-top:1px solid var(--line-soft);}
-.ac-block li::before{content:"";position:absolute;left:2px;top:11px;width:4px;height:4px;
+.ac-block li::before{content:"";position:absolute;left:2px;top:14px;width:4px;height:4px;
   border-radius:50%;background:var(--line-strong);}
+.ac-block li:first-child::before{top:16px;}
 
 /* ── 详情键值：自适应网格（宽屏 4~5 列，窄屏自动折行） ── */
 .ac-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
@@ -298,9 +303,36 @@ _CARDS = """
 .ac-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));
   gap:10px;align-items:start;}
 
+/* ── 聚合组展开态：缩进明细表（左竖线表明归属） ── */
+[class*="st-key-group_detail_"]{
+  border-left:2px solid var(--ac-line);
+  padding:8px 0 8px 14px !important;
+  margin-top:8px;
+}
+[class*="st-key-group_detail_"] [data-testid="stVerticalBlock"]{gap:.3rem;}
+.ac-ghead{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--text);}
+.ac-ghead span{font-family:var(--mono);font-size:10px;font-weight:500;color:var(--text-3);
+  background:var(--surface-2);border:1px solid var(--line);border-radius:3px;padding:0 5px;}
+.ac-grow{display:flex;align-items:center;gap:10px;height:28px;
+  font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;}
+.ac-grow .nm{color:var(--text);font-weight:550;max-width:32%;overflow:hidden;text-overflow:ellipsis;}
+.ac-grow .id,.ac-grow .ip,.ac-grow .tm{font-family:var(--mono);font-size:11.5px;color:var(--text-3);}
+.ac-grow .sev{font-family:var(--mono);font-size:11px;font-weight:600;}
+.ac-grow .st{margin-left:6px;font-size:11px;color:var(--text-3);}
+
+/* ── 结果卡片之间的呼吸 ── */
+.ac-verdict{margin-bottom:6px;}
+.ac-blocks{margin-bottom:4px;}
+
 /* ── 详情小标题（原始日志 / 上下文） ── */
 .ac-sub{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);
-  font-weight:600;margin:14px 0 5px;}
+  font-weight:600;margin:16px 0 8px;}
+
+/* ── 上下文 chip 行（替代 st.json 树） ── */
+.ac-ctxrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;}
+.ac-ctx{display:inline-flex;align-items:baseline;gap:6px;padding:5px 9px;border-radius:5px;
+  background:var(--surface);border:1px solid var(--line);font-size:11.5px;color:var(--text);}
+.ac-ctx b{font-family:var(--mono);font-size:10.5px;font-weight:500;color:var(--text-3);}
 
 /* ── JSON 视图压紧：默认行距过大，5 行就吃掉 150px ── */
 [data-testid="stJson"]{background:var(--sunken) !important;border:1px solid var(--line-soft) !important;

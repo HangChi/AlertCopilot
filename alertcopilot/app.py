@@ -356,18 +356,59 @@ def render_group_expanders(filtered: list, groups: dict) -> None:
             _render_prebuilt_group(entry, groups)
 
 
-def _render_detail_row(alert: dict, states: dict, prefix: str) -> None:
-    """组内明细行（ID / 时间 / 来源 / 风险 / 状态）+ 可选的来源前缀。"""
+def _render_detail_row(
+    alert: dict, states: dict, prefix: str, view_label: str, button_key: str
+) -> None:
+    """组内明细行：单行表格（ID / 名称 / 来源 / 时间 / 等级 / 状态）+ 行尾「查看」。
+
+    用 HTML 单行 + 右侧按钮列，而不是「markdown 段落 + 下方按钮」——
+    后者每行占两行高度、按钮散落，展开后像一团未排版的文字。
+    """
     dup_state = states.get(alert["alert_id"], PENDING)
     severity = alert["original_severity"]
-    color = RISK_COLORS.get(severity, "#757575")
-    st.markdown(
-        f"{prefix}**{alert['alert_name']}** · `{alert['alert_id']}` · {alert['event_time']} · "
-        f"来源 {alert['source_ip']} · "
-        f"风险 <span style='color:{color}'>{severity}</span> · "
-        f"状态 **{STATUS_LABELS.get(dup_state, dup_state)}**",
-        unsafe_allow_html=True,
+    color = RISK_COLORS.get(severity, "#7C8A9C")
+    text = (
+        "<div class='ac-grow'>"
+        "{prefix}<span class='nm'>{name}</span>"
+        "<span class='id'>{aid}</span>"
+        "<span class='ip'>{ip}</span>"
+        "<span class='tm'>{tm}</span>"
+        "<span class='sev' style='color:{color}'>{sev}</span>"
+        "<span class='st'>{state}</span>"
+        "</div>"
+    ).format(
+        prefix=prefix,
+        name=html.escape(alert["alert_name"]),
+        aid=html.escape(alert["alert_id"]),
+        ip=html.escape(alert["source_ip"]),
+        tm=html.escape(str(alert["event_time"])[11:]),
+        color=color,
+        sev=html.escape(severity),
+        state=html.escape(STATUS_LABELS.get(dup_state, dup_state)),
     )
+    col_text, col_btn = st.columns([1, 0.09], gap="small", vertical_alignment="center")
+    with col_text:
+        st.markdown(text, unsafe_allow_html=True)
+    with col_btn:
+        if st.button(view_label, key=button_key, use_container_width=True):
+            st.session_state.current_alert_id = alert["alert_id"]
+            st.rerun()
+
+
+def _render_group_head(title: str, count: int, collapse_label: str, key: str) -> bool:
+    """展开态组标题行：左「重复明细 · ALT-003 · 2 条」，右「折叠」按钮。"""
+    col_t, col_b = st.columns([1, 0.22], gap="small", vertical_alignment="center")
+    with col_t:
+        st.markdown(
+            "<div class='ac-ghead'>{}<span>{}</span></div>".format(
+                html.escape(title), "{} 条".format(count)
+            ),
+            unsafe_allow_html=True,
+        )
+    with col_b:
+        if st.button(collapse_label, key=key, use_container_width=True):
+            return True
+    return False
 
 
 def _render_prebuilt_expand_button(entry: dict) -> None:
@@ -387,14 +428,20 @@ def _render_prebuilt_group(entry: dict, groups: dict) -> None:
     master_id = entry["master"]["alert_id"]
     group = groups[master_id]
 
-    if st.button(f"🔼 折叠 {master_id} 重复明细", key=f"collapse_{master_id}"):
-        st.session_state.expanded_groups.discard(master_id)
-        st.rerun()
-    for dup in group.duplicates:
-        _render_detail_row(dup, states, prefix="")
-        if st.button("查看", key=f"view_dup_{dup['alert_id']}"):
-            st.session_state.current_alert_id = dup["alert_id"]
+    with st.container(key="group_detail_{}".format(master_id)):
+        closed = _render_group_head(
+            f"重复明细 · {master_id}",
+            len(group.duplicates),
+            f"🔼 折叠 {master_id} 重复明细",
+            key=f"collapse_{master_id}",
+        )
+        if closed:
+            st.session_state.expanded_groups.discard(master_id)
             st.rerun()
+        for dup in group.duplicates:
+            _render_detail_row(
+                dup, states, prefix="", view_label="查看", button_key=f"view_dup_{dup['alert_id']}"
+            )
 
 
 def _render_smart_expand_button(entry: dict) -> None:
@@ -414,15 +461,25 @@ def _render_smart_group(entry: dict) -> None:
     master_id = entry["master"]["alert_id"]
     similar = entry["similar_alerts"]
 
-    if st.button(f"🔼 折叠 {master_id} 相似明细", key=f"collapse_smart_{master_id}"):
-        st.session_state.expanded_smart_groups.discard(master_id)
-        st.rerun()
-    st.caption("🧠 智能聚合（启发式）：{}".format(entry.get("similarity_reason", "")))
-    for alert in similar:
-        _render_detail_row(alert, states, prefix="🧠 ")
-        if st.button("查看相似告警", key=f"view_similar_{alert['alert_id']}"):
-            st.session_state.current_alert_id = alert["alert_id"]
+    with st.container(key="group_detail_{}".format(master_id)):
+        closed = _render_group_head(
+            f"相似明细 · {master_id}",
+            len(similar),
+            f"🔼 折叠 {master_id} 相似明细",
+            key=f"collapse_smart_{master_id}",
+        )
+        if closed:
+            st.session_state.expanded_smart_groups.discard(master_id)
             st.rerun()
+        st.caption("🧠 智能聚合（启发式）：{}".format(entry.get("similarity_reason", "")))
+        for alert in similar:
+            _render_detail_row(
+                alert,
+                states,
+                prefix="🧠 ",
+                view_label="查看相似告警",
+                button_key=f"view_similar_{alert['alert_id']}",
+            )
 
 
 def render_detail() -> None:
@@ -459,9 +516,33 @@ def render_detail() -> None:
     context = alert.get("context")
     st.markdown("<div class='ac-sub'>上下文</div>", unsafe_allow_html=True)
     if context:
-        st.json(context)
+        _render_context(context)
     else:
         st.caption("（无上下文）")
+
+
+def _render_context(context: dict) -> None:
+    """上下文键值渲染成紧凑 chip 行，而不是 st.json 树。
+
+    st.json 每个键一行、行距大，3 个字段就占 120px；这些字段都是扁平标量/短列表，
+    一行 chip 读起来更快，也把详情区高度压掉一半。嵌套结构回退到 st.json。
+    """
+    if any(isinstance(v, dict) for v in context.values()):
+        st.json(context)
+        return
+
+    def fmt(value: object) -> str:
+        if isinstance(value, (list, tuple)):
+            return "、".join(str(item) for item in value)[:60]
+        if isinstance(value, bool):
+            return "是" if value else "否"
+        return str(value)
+
+    chips = "".join(
+        "<span class='ac-ctx'><b>{}</b>{}</span>".format(html.escape(str(key)), html.escape(fmt(value)))
+        for key, value in context.items()
+    )
+    st.markdown("<div class='ac-ctxrow'>{}</div>".format(chips), unsafe_allow_html=True)
 
 
 def render_attack_mapping(result: dict, alert: dict | None) -> None:
@@ -471,49 +552,52 @@ def render_attack_mapping(result: dict, alert: dict | None) -> None:
     无映射：按场景显示占位说明，不渲染空卡片（FR-307）。
     字段读取用 `result.get(...) or []`（兼容 001/002 旧结果，FR-302）。
     """
-    st.markdown("**🎯 ATT&CK 技术映射**")
+    # 不转义 &：HTML5 允许裸 &（后面不是命名实体），且测试与导出的文本要原样含 "ATT&CK"
+    st.markdown("<div class='ac-sub'>🎯 ATT&CK 技术映射</div>", unsafe_allow_html=True)
     techniques = result.get("attack_techniques") or []
     if not techniques:
         scenario = (alert or {}).get("scenario", "")
         st.caption(MAPPING_PLACEHOLDERS.get(scenario, MAPPING_PLACEHOLDER_DEFAULT))
         return
 
-    for technique in techniques:
-        technique_id = technique.get("technique_id", "")
-        catalog = by_id(technique_id) or {}
-        name = technique.get("name") or catalog.get("name", "")
-        tactic = technique.get("tactic") or catalog.get("tactic", "")
-        confidence = technique.get("confidence", "")
-        confidence_label = CONFIDENCE_LABELS.get(confidence, confidence)
-        # 行式布局：ID 徽章 / 名称 / 战术 / 置信度右对齐——流水句里三者权重相同，扫不出重点
-        dots = "".join(
-            "<i class='{}'></i>".format("on" if i < CONFIDENCE_LEVELS.get(confidence, 0) else "")
-            for i in range(1, 4)
-        )
-        st.markdown(
-            "<div class='ac-tech'>"
-            "<span class='id'>{tid}</span>"
-            "<span class='nm'>{name}</span>"
-            "<span class='tc'>{tactic}</span>"
-            "<span class='cf'><span class='dots'>{dots}</span>置信度 {conf}</span>"
-            "</div>".format(
-                tid=html.escape(technique_id),
-                name=html.escape(name),
-                tactic=html.escape(tactic),
-                dots=dots,
-                conf=html.escape(confidence_label),
-            ),
-            unsafe_allow_html=True,
-        )
-        # 展开式单步查看说明（R-306 / SC-306：不新增页面，操作路径不增深）
-        with st.expander("📖 技术说明 · {}".format(technique_id)):
-            st.markdown(
-                technique.get("description")
-                or catalog.get("description")
-                or "（暂无技术说明）"
+    # 技术行限宽 820：全宽下每行横跨整屏，名称与置信度相隔近一米，扫读成本高
+    with st.container(width=820):
+        for technique in techniques:
+            technique_id = technique.get("technique_id", "")
+            catalog = by_id(technique_id) or {}
+            name = technique.get("name") or catalog.get("name", "")
+            tactic = technique.get("tactic") or catalog.get("tactic", "")
+            confidence = technique.get("confidence", "")
+            confidence_label = CONFIDENCE_LABELS.get(confidence, confidence)
+            # 行式布局：ID 徽章 / 名称 / 战术 / 置信度右对齐——流水句里三者权重相同，扫不出重点
+            dots = "".join(
+                "<i class='{}'></i>".format("on" if i < CONFIDENCE_LEVELS.get(confidence, 0) else "")
+                for i in range(1, 4)
             )
-            if catalog.get("url"):
-                st.markdown("官方参考：[{}]({})".format(catalog["url"], catalog["url"]))
+            st.markdown(
+                "<div class='ac-tech'>"
+                "<span class='id'>{tid}</span>"
+                "<span class='nm'>{name}</span>"
+                "<span class='tc'>{tactic}</span>"
+                "<span class='cf'><span class='dots'>{dots}</span>置信度 {conf}</span>"
+                "</div>".format(
+                    tid=html.escape(technique_id),
+                    name=html.escape(name),
+                    tactic=html.escape(tactic),
+                    dots=dots,
+                    conf=html.escape(confidence_label),
+                ),
+                unsafe_allow_html=True,
+            )
+            # 展开式单步查看说明（R-306 / SC-306：不新增页面，操作路径不增深）
+            with st.expander("📖 技术说明 · {}".format(technique_id)):
+                st.markdown(
+                    technique.get("description")
+                    or catalog.get("description")
+                    or "（暂无技术说明）"
+                )
+                if catalog.get("url"):
+                    st.markdown("官方参考：[{}]({})".format(catalog["url"], catalog["url"]))
 
 
 def render_enrichment(result: dict) -> None:
@@ -524,20 +608,22 @@ def render_enrichment(result: dict) -> None:
     enrichment = result.get("enrichment") or {}
     if not enrichment:
         return
-    with st.expander("🧩 上下文丰富（资产 / 历史行为 / 威胁情报）"):
-        importance = enrichment.get("asset_importance", "normal")
-        note = enrichment.get("asset_importance_note") or ""
-        st.markdown(
-            "**资产重要性**：{}{}".format(
-                asset_importance_label(importance), "（{}）".format(note) if note else ""
+    # 与 ATT&CK 技术区块同宽 820，避免相邻两个区块右边缘参差
+    with st.container(width=820):
+        with st.expander("🧩 上下文丰富（资产 / 历史行为 / 威胁情报）"):
+            importance = enrichment.get("asset_importance", "normal")
+            note = enrichment.get("asset_importance_note") or ""
+            st.markdown(
+                "**资产重要性**：{}{}".format(
+                    asset_importance_label(importance), "（{}）".format(note) if note else ""
+                )
             )
-        )
-        activity = enrichment.get("historical_activity") or {}
-        st.markdown("**历史行为**：{}".format(activity.get("note") or "无历史数据"))
-        st.markdown(
-            "**威胁情报**：{}".format(threat_intel_label(enrichment.get("threat_intel", "unknown")))
-        )
-        st.caption("来源：内置资产重要性表 / 告警历史实时统计 / 内置威胁情报表（演示数据）")
+            activity = enrichment.get("historical_activity") or {}
+            st.markdown("**历史行为**：{}".format(activity.get("note") or "无历史数据"))
+            st.markdown(
+                "**威胁情报**：{}".format(threat_intel_label(enrichment.get("threat_intel", "unknown")))
+            )
+            st.caption("来源：内置资产重要性表 / 告警历史实时统计 / 内置威胁情报表（演示数据）")
 
 
 def render_export_buttons(alert_id: str, result: dict) -> None:
