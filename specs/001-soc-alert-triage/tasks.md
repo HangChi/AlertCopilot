@@ -24,9 +24,9 @@ description: "Task list for AlertCopilot MVP implementation"
 
 **Purpose**: 项目初始化与基础结构
 
-- [ ] T001 按 plan.md Project Structure 创建目录骨架：`alertcopilot/{services,prompts,data}`、`scripts/`、`tests/`
-- [ ] T002 写 `requirements.txt`（streamlit、pytest）
-- [ ] T003 写 `.env.example`（LLM_API_KEY / LLM_BASE_URL / LLM_MODEL / LLM_TIMEOUT_SECONDS / AI_PROVIDER，不含真实密钥）
+- [x] T001 按 plan.md Project Structure 创建目录骨架：`alertcopilot/{services,prompts,data}`、`scripts/`、`tests/`
+- [x] T002 写 `requirements.txt`（streamlit、pytest）
+- [x] T003 写 `.env.example`（LLM_API_KEY / LLM_BASE_URL / LLM_MODEL / LLM_TIMEOUT_SECONDS / AI_PROVIDER，不含真实密钥）
 
 ---
 
@@ -36,11 +36,11 @@ description: "Task list for AlertCopilot MVP implementation"
 
 **⚠️ CRITICAL**: 本阶段未完成前不得开始任何用户故事
 
-- [ ] T004 [P] 实现 `scripts/generate_alerts.py`：生成 30 条模拟告警（四类场景分布见 contracts/alerts-data.md §样本分布），写入 `alertcopilot/data/alerts.json`
-- [ ] T005 [P] 运行 T004 生成数据，确认 30 条、alert_id 唯一、字段契约校验通过
-- [ ] T006 实现 `alertcopilot/services/alert_service.py`：`load_alerts()`（文件缺失/损坏 → AlertDataError）、`validate_alert()`（I-1/I-2/I-4）、状态机 `transition(current, action)`（data-model §3 合法迁移表）
-- [ ] T007 实现 `alertcopilot/services/ai_provider.py`：`AIProvider` Protocol、`RealProvider`（urllib POST OpenAI 兼容接口、超时 30s、三类错误分类）、`MockProvider`（按 scenario/context 生成差异化结果，contracts/ai-provider.md §4）、`validate_triage_result()`（严格枚举校验）、`create_provider()` 工厂
-- [ ] T008 写 `alertcopilot/prompts/triage_prompt.txt`（PRD 5.5 System Prompt 模板，含「仅依据输入、区分证据/推断/缺口、JSON only」要求）
+- [x] T004 [P] 实现 `scripts/generate_alerts.py`：生成 30 条模拟告警（四类场景分布见 contracts/alerts-data.md §样本分布），写入 `alertcopilot/data/alerts.json`
+- [x] T005 [P] 运行 T004 生成数据，确认 30 条、alert_id 唯一、字段契约校验通过
+- [x] T006 实现 `alertcopilot/services/alert_service.py`：`load_alerts()`（文件缺失/损坏 → AlertDataError）、`validate_alert()`（I-1/I-2/I-4）、状态机 `transition(current, action)`（data-model §3 合法迁移表）
+- [x] T007 实现 `alertcopilot/services/ai_provider.py`：`AIProvider` Protocol、`RealProvider`（urllib POST OpenAI 兼容接口、超时 30s、三类错误分类）、`MockProvider`（按 scenario/context 生成差异化结果，contracts/ai-provider.md §4）、`validate_triage_result()`（严格枚举校验）、`create_provider()` 工厂
+- [x] T008 写 `alertcopilot/prompts/triage_prompt.txt`（PRD 5.5 System Prompt 模板，含「仅依据输入、区分证据/推断/缺口、JSON only」要求）
 
 **Checkpoint**: 数据可加载、状态机可流转、AIProvider 可切换、结果可校验 —— 基础就绪，可开始用户故事
 
@@ -54,12 +54,12 @@ description: "Task list for AlertCopilot MVP implementation"
 
 ### Tests for US1（PRD/质量门禁要求测试）
 
-- [ ] T009 [P] [US1] 单测：`tests/test_alert_service.py` — `load_alerts()` 正常加载、文件缺失/损坏抛 AlertDataError、alert_id 唯一性断言
+- [x] T009 [P] [US1] 单测：`tests/test_alert_service.py` — `load_alerts()` 正常加载、文件缺失/损坏抛 AlertDataError、alert_id 唯一性断言
 
 ### Implementation for US1
 
-- [ ] T010 [US1] 写 `alertcopilot/app.py` 骨架：顶部「模拟数据」标注、告警列表区（名称/ID/来源 IP/风险等级/状态徽标）、详情区渲染选中告警全部字段、日志过长截断展示
-- [ ] T011 [US1] 初始化 session_state（alerts_state / triage_results / current_alert_id / ai_error / provider_mode），点击告警更新 current_alert_id
+- [x] T010 [US1] 写 `alertcopilot/app.py` 骨架：顶部「模拟数据」标注、告警列表区（名称/ID/来源 IP/风险等级/状态徽标）、详情区渲染选中告警全部字段、日志过长截断展示
+- [x] T011 [US1] 初始化 session_state（alerts_state / triage_results / current_alert_id / ai_error / provider_mode），点击告警更新 current_alert_id
 
 **Checkpoint**: US1 独立可用 —— 列表浏览 + 详情切换 ✅
 
@@ -73,12 +73,12 @@ description: "Task list for AlertCopilot MVP implementation"
 
 ### Tests for US2
 
-- [ ] T012 [P] [US2] 单测：`tests/test_ai_provider.py` — `validate_triage_result` 正常通过/缺字段失败/枚举非法失败；MockProvider 对四类 scenario 输出差异可见
+- [x] T012 [P] [US2] 单测：`tests/test_ai_provider.py` — `validate_triage_result` 正常通过/缺字段失败/枚举非法失败；MockProvider 对四类 scenario 输出差异可见
 
 ### Implementation for US2
 
-- [ ] T013 [US2] 实现 `alertcopilot/services/ai_service.py`：`run_triage(alert)` — 组装 Prompt → `provider.triage()` → `validate_triage_result()` → 返回结果或抛分类错误
-- [ ] T014 [US2] `app.py` 研判区：「开始 AI 研判」按钮（未选中禁用）、加载态（研判期间防重复触发，FR-004）、调用 `run_triage`、成功后渲染分区结果（风险/定性/攻击类型/结论/证据/缺口/建议，证据与推断分离）
+- [x] T013 [US2] 实现 `alertcopilot/services/ai_service.py`：`run_triage(alert)` — 组装 Prompt → `provider.triage()` → `validate_triage_result()` → 返回结果或抛分类错误
+- [x] T014 [US2] `app.py` 研判区：「开始 AI 研判」按钮（未选中禁用）、加载态（研判期间防重复触发，FR-004）、调用 `run_triage`、成功后渲染分区结果（风险/定性/攻击类型/结论/证据/缺口/建议，证据与推断分离）
 
 **Checkpoint**: US1 + US2 独立可用 —— 研判闭环前半程 ✅
 
@@ -92,11 +92,11 @@ description: "Task list for AlertCopilot MVP implementation"
 
 ### Tests for US3
 
-- [ ] T015 [P] [US3] 单测：`tests/test_alert_service.py` — 状态机 `transition` 合法流转（pending→analyzing→review→confirmed）与非法流转（pending→confirmed 拒绝）
+- [x] T015 [P] [US3] 单测：`tests/test_alert_service.py` — 状态机 `transition` 合法流转（pending→analyzing→review→confirmed）与非法流转（pending→confirmed 拒绝）
 
 ### Implementation for US3
 
-- [ ] T016 [US3] `app.py` 人工确认区：「确认研判」按钮（仅 review 状态可用）、确认后 alerts_state[alert_id]=confirmed、重复点击幂等（FR-007）
+- [x] T016 [US3] `app.py` 人工确认区：「确认研判」按钮（仅 review 状态可用）、确认后 alerts_state[alert_id]=confirmed、重复点击幂等（FR-007）
 
 **Checkpoint**: US1–US3 全闭环可用 —— 选择 → 详情 → 研判 → 确认 ✅（核心 MVP 达成）
 
@@ -110,11 +110,11 @@ description: "Task list for AlertCopilot MVP implementation"
 
 ### Tests for US4
 
-- [ ] T017 [P] [US4] 单测：`tests/test_ai_provider.py` — RealProvider 配置缺失抛配置类 AIError；解析非法 JSON 抛 AIValidationError
+- [x] T017 [P] [US4] 单测：`tests/test_ai_provider.py` — RealProvider 配置缺失抛配置类 AIError；解析非法 JSON 抛 AIValidationError
 
 ### Implementation for US4
 
-- [ ] T018 [US4] `app.py` 错误区：三类错误提示文案（contracts/ai-provider.md §6）、失败状态 failed、重试入口（重新发起 → analyzing）
+- [x] T018 [US4] `app.py` 错误区：三类错误提示文案（contracts/ai-provider.md §6）、失败状态 failed、重试入口（重新发起 → analyzing）
 
 **Checkpoint**: US1–US4 可用 —— 健壮性保障完成 ✅
 
@@ -128,7 +128,7 @@ description: "Task list for AlertCopilot MVP implementation"
 
 ### Implementation for US5
 
-- [ ] T019 [P] [US5] MockProvider 差异规则补全（contracts §4 全场景覆盖），确认 normal_login → benign_likely/LOW、缺 raw_log → insufficient_evidence/UNKNOWN
+- [x] T019 [P] [US5] MockProvider 差异规则补全（contracts §4 全场景覆盖），确认 normal_login → benign_likely/LOW、缺 raw_log → insufficient_evidence/UNKNOWN
 
 **Checkpoint**: US1–US5 全部可用 —— 差异化演示就绪 ✅
 
@@ -138,9 +138,9 @@ description: "Task list for AlertCopilot MVP implementation"
 
 **Purpose**: 影响多故事的整体收尾
 
-- [ ] T020 写 `README.md`：启动方式、技术栈、数据来源/生成方式、AI 开发工具实际使用记录、时间投入与未完成项（模板占位，实现阶段据实填写）
-- [ ] T021 按 `quickstart.md` 逐条执行 VS-01~VS-07，验证记录表由 ⏳ 改为 ✅/❌，跑 `pytest` 全绿
-- [ ] T022 密钥扫描复查：`git grep -nE "AKID|LLM_API_KEY=.+"`，确认无泄漏；最终提交
+- [x] T020 写 `README.md`：启动方式、技术栈、数据来源/生成方式、AI 开发工具实际使用记录、时间投入与未完成项（模板占位，实现阶段据实填写）
+- [x] T021 按 `quickstart.md` 逐条执行 VS-01~VS-07，验证记录表由 ⏳ 改为 ✅/❌，跑 `pytest` 全绿
+- [x] T022 密钥扫描复查：`git grep -nE "AKID|LLM_API_KEY=.+"`，确认无泄漏；最终提交
 
 ---
 
@@ -186,3 +186,24 @@ description: "Task list for AlertCopilot MVP implementation"
 - 实现阶段若偏离 spec/plan/contracts，必须回头改上游文档并在提交信息说明
 - 每 Phase 一次提交，信息形如 `feat(<域>): <内容>（T0xx-T0yy）`
 - 240 分钟时间预算：优先保证 US1–US4（P1）；US5 与 Phase 8 按剩余时间取舍
+
+---
+
+## 完成状态（2026-12-01）
+
+全部 22 个任务已实现并通过验证（42 单测 + playwright e2e 8/8 全绿 + 真实模型接入验证）。
+对应提交（分支 `feat/soc-alert-triage`）：
+
+| 提交 | 内容 | 覆盖任务 |
+|---|---|---|
+| `d83781d` | feat(setup)：目录骨架 + requirements.txt + .env.example | T001-T003 |
+| `89f29ea` | feat(foundational)：generate_alerts.py + alerts.json + alert_service.py + ai_provider.py + triage_prompt.txt | T004-T008 |
+| `ee4b2d6` | feat(ui)：app.py 核心闭环（浏览→研判→确认）+ ai_service.py + 单测 | T009-T016, T018 |
+| `344a597` | docs(polish)：README + 验证记录（quickstart ✅）+ conftest.py + 密钥扫描 | T019-T022 |
+| `638c9ca` | feat(ai)：真实模型接入 + System Prompt 传递修复 + 加载态/确认态渲染修复 | 增强 T007/T013/T014/T016 |
+| `f7be369` | docs(polish)：README 更新（真实模型已验证，42 用例） | 增强 T020/T021 |
+
+- 偏离记录：T007 原「超时 30s」实测端点响应 10s 级，RealProvider 默认超时仍为 30s（配置 `LLM_TIMEOUT_SECONDS` 可调）；
+  实际实现为 `AIError` 三类分类（config/network/parse），`AIValidationError` 继承自 `AIError`（kind=parse），
+  比 tasks 原描述的「三类错误分类」更细化，与 contracts/ai-provider.md §6 一致。
+- 验证记录表：quickstart.md 已全部 ✅；VS-02/03/04 在真实模型模式下由浏览器 e2e 复验。
