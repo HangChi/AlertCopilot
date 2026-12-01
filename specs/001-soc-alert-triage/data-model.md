@@ -70,8 +70,13 @@ pending ──发起研判──▶ analyzing ──成功+校验通过──▶
 | confirmed | confirm | confirmed | 幂等，无副作用（FR-007） |
 | failed | start_triage | analyzing | 重试入口（FR-008） |
 | review | start_triage | analyzing | 允许重新研判（US2-S4） |
+| confirmed | start_triage | analyzing | 已确认后重研（R1）：新结果经 triage_success 回 review，**确认状态不继承**——须重新人工确认；历史旧快照保留 `confirmed=True` |
 
 非法迁移（MUST NOT 发生）：pending → confirmed；review → failed；confirmed → pending 等。
+
+> 注（2026-12-02 / R1）：`confirmed → start_triage` 此前不在迁移表中，但界面在已确认状态下仍渲染
+> 「重新研判」按钮，点击会抛 `ValueError` 并整页崩溃。修复选择「允许重研」而非隐藏按钮，
+> 与 `review → start_triage` 保持同一语义：研判结果可被更新的证据推翻，但必须重新走人工确认。
 
 ## 4. 源 → 产物映射
 

@@ -91,13 +91,14 @@ LEGAL = [
     (REVIEW, "confirm", CONFIRMED),
     (REVIEW, "start_triage", ANALYZING),  # 重新研判
     (CONFIRMED, "confirm", CONFIRMED),  # 幂等（FR-007）
+    (CONFIRMED, "start_triage", ANALYZING),  # 已确认后重研（R1：新结果回 review 重新确认）
     (FAILED, "start_triage", ANALYZING),  # 重试（FR-008）
 ]
 
 ILLEGAL = [
     (PENDING, "confirm", CONFIRMED),
     (PENDING, "triage_success", REVIEW),
-    (CONFIRMED, "start_triage", ANALYZING),
+    (CONFIRMED, "triage_success", REVIEW),
     (FAILED, "confirm", CONFIRMED),
     (ANALYZING, "confirm", CONFIRMED),
     (REVIEW, "triage_success", REVIEW),

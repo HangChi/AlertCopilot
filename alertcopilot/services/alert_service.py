@@ -24,7 +24,9 @@ _TRANSITIONS: Final = {
     PENDING: {("start_triage", ANALYZING)},
     ANALYZING: {("triage_success", REVIEW), ("triage_failed", FAILED)},
     REVIEW: {("confirm", CONFIRMED), ("start_triage", ANALYZING)},
-    CONFIRMED: {("confirm", CONFIRMED)},  # 幂等（FR-007）
+    # confirm 幂等（FR-007）；start_triage 允许「已确认后重研」——新结果回到 review，
+    # 确认状态不继承（历史旧快照仍保留 confirmed=True，见 history.set_history_confirmed）
+    CONFIRMED: {("confirm", CONFIRMED), ("start_triage", ANALYZING)},
     FAILED: {("start_triage", ANALYZING)},  # 重试（FR-008）
 }
 
