@@ -214,12 +214,16 @@ def render_triage_area() -> None:
         else:
             label = "重试研判" if state == FAILED else "开始 AI 研判"
             if st.button(label, key=f"triage_{alert_id}", use_container_width=True):
-                do_triage(alert)
+                # spinner 提供加载态（FR-004）；完成后 rerun 让结果用新状态渲染
+                with st.spinner("AI 研判中，请稍候…"):
+                    do_triage(alert)
+                st.rerun()
 
     with btn_col2:
         if state == REVIEW:
             if st.button("✅ 确认研判", key=f"confirm_{alert_id}", use_container_width=True):
                 confirm_triage(alert_id)
+                st.rerun()
         elif state == CONFIRMED:
             st.success("已确认 — 该告警处置完成。")
         else:
@@ -227,14 +231,11 @@ def render_triage_area() -> None:
 
 
 def do_triage(alert: dict) -> None:
-    """触发研判：pending/FAILED/REVIEW → analyzing → 调用 → review / failed（FR-004/008）。"""
+    """触发研判：pending/FAILED/REVIEW → analyzing → 调用 → review / failed（FR-004/008）。
+    按钮回调内同步执行，由 st.spinner 提供加载态；结果在同一轮 rerun 内渲染。"""
     alert_id = alert["alert_id"]
     state = st.session_state.states[alert_id]
 
-    # 未选中保护（FR-003）——入口已禁用，防御式校验
-    if alert_id is None:
-        st.warning("请先选择一条告警。")
-        return
     # 研判中防重复触发（FR-004）
     if state == ANALYZING:
         st.warning("研判进行中，请稍候。")

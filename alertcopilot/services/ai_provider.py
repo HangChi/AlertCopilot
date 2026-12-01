@@ -18,6 +18,7 @@ import json
 import os
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Final, Protocol
 
 # ── 合法枚举（contracts/ai-provider.md §3）──
@@ -53,8 +54,12 @@ class AIProvider(Protocol):
 
     mode: str
 
-    def triage(self, alert: dict) -> dict:
-        """输入 Alert 字典，返回 TriageResult dict；失败抛 AIError/AIValidationError。"""
+    def triage(self, alert: dict, messages: list[dict] | None = None) -> dict:
+        """输入 Alert 字典，返回 TriageResult dict；失败抛 AIError/AIValidationError。
+
+        messages 为可选参数：RealProvider 使用（System Prompt + 告警 JSON），
+        MockProvider 忽略（纯差异化生成）。
+        """
 
 
 def _strip_json_fence(text: str) -> str:
@@ -152,11 +157,17 @@ class RealProvider:
         self.model = model
         self.timeout = timeout
 
-    def triage(self, alert: dict) -> dict:
-        """调用真实模型。异常统一归为 AIError（网络/超时/解析）或 AIValidationError。"""
+    def triage(self, alert: dict, messages: list[dict] | None = None) -> dict:
+        """调用真实模型。异常统一归为 AIError（网络/超时/解析）或 AIValidationError。
+
+        messages 由 ai_service 组装（System Prompt + 告警 JSON）；为空时退化为
+        仅告警 JSON（向后兼容直调）。
+        """
+        if not messages:
+            messages = [{"role": "user", "content": json.dumps(alert, ensure_ascii=False)}]
         payload = {
             "model": self.model or None,
-            "messages": [{"role": "user", "content": json.dumps(alert, ensure_ascii=False)}],
+            "messages": messages,
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
         }
@@ -196,7 +207,11 @@ class MockProvider:
 
     mode = "mock"
 
-    def triage(self, alert: dict) -> dict:
+    def triage(self, alert: dict, messages: list[dict] | None = None) -> dict:
+        """模拟供应商：按 scenario/context 生成差异化结果（contracts §4），不发网络请求（FR-010）。
+
+        messages 参数仅为保持与 RealProvider 接口一致，Mock 忽略其内容。
+        """
         alert_id = alert["alert_id"]
         scenario = alert.get("scenario", "")
         context = alert.get("context") or {}
@@ -346,8 +361,36 @@ class MockProvider:
         }
 
 
+def _load_dotenv() -> None:
+    """轻量加载项目根 .env（标准库实现，不引入 python-dotenv）。
+
+    仅填充尚未设置的键（已有环境变量优先），与常见 dotenv 行为一致。
+    .env 已被 .gitignore 排除，不会提交真实密钥。
+    """
+    env_path = Path(__file__).resolve().parent.parent.parent / ".env"
+    if not env_path.exists():
+        return
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
 def create_provider() -> AIProvider:
-    """工厂：AI_PROVIDER=real → RealProvider（未配置 Key 抛 AIError）；mock/未设置 → MockProvider。"""
+    """工厂：AI_PROVIDER=real → RealProvider（未配置 Key 抛 AIError）；mock/未设置 → MockProvider。
+
+    优先读取已设置的环境变量；未设置时回落到项目根 .env（若存在）。
+    """
+    _load_dotenv()
     provider = os.environ.get("AI_PROVIDER", "").strip().lower()
     if provider == "real":
         return RealProvider(

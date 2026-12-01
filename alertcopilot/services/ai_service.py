@@ -3,6 +3,7 @@
 对外 API：
 - run_triage(alert, provider) -> dict   单条告警研判，成功返回校验通过的 TriageResult，失败抛 AIError 子类
 - build_user_message(alert) -> str       组装 User 消息（结构化 JSON：必填字段 + context）
+- build_messages(alert) -> list[dict]    组装 [system, user] 完整消息（System Prompt + 结构化告警 JSON）
 """
 
 from __future__ import annotations
@@ -48,12 +49,19 @@ def build_user_message(alert: dict) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
+def build_messages(alert: dict) -> list[dict]:
+    """组装完整消息：[System Prompt, 告警结构化 JSON]（contracts §5）。"""
+    return [
+        {"role": "system", "content": load_system_prompt()},
+        {"role": "user", "content": build_user_message(alert)},
+    ]
+
+
 def run_triage(alert: dict, provider: AIProvider) -> dict:
     """单条告警研判全流程：组装 → 调用 → 严格校验。
 
     任何失败（配置/网络/解析/校验）向上抛 AIError 子类，由界面按 kind 分类提示（FR-008）。
     """
-    system_prompt = load_system_prompt()
-    # RealProvider 自行发送请求；MockProvider 忽略 system_prompt 直接差异化生成。
-    result = provider.triage(alert)
+    # RealProvider 需要 [system, user] 完整消息；MockProvider 忽略 messages 直接差异化生成。
+    result = provider.triage(alert, messages=build_messages(alert))
     return validate_triage_result(result, expected_alert_id=alert["alert_id"])

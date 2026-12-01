@@ -166,6 +166,8 @@ def test_real_provider_no_base_url():
 
 def test_create_provider_default_mock(monkeypatch):
     monkeypatch.delenv("AI_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setattr("alertcopilot.services.ai_provider._load_dotenv", lambda: None)
     assert create_provider().mode == "mock"
 
 
@@ -177,9 +179,37 @@ def test_create_provider_mock(monkeypatch):
 def test_create_provider_real_no_key(monkeypatch):
     monkeypatch.setenv("AI_PROVIDER", "real")
     monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.setattr("alertcopilot.services.ai_provider._load_dotenv", lambda: None)
     with pytest.raises(AIError) as excinfo:
         create_provider()
     assert excinfo.value.kind == "config"
+
+
+def test_dotenv_fallback_loads_real(monkeypatch, tmp_path):
+    """.env 存在且无环境变量时，create_provider 回落到 .env 的 real 配置。"""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "LLM_API_KEY=sk-test-from-env\nLLM_BASE_URL=https://example.com/v1\n"
+        "LLM_MODEL=test-model\nAI_PROVIDER=real\n",
+        encoding="utf-8",
+    )
+
+    def fake_load():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                os.environ[k.strip()] = v.strip()
+
+    monkeypatch.delenv("AI_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setattr("alertcopilot.services.ai_provider._load_dotenv", fake_load)
+    provider = create_provider()
+    assert provider.mode == "real"
+    assert provider.api_key == "sk-test-from-env"
+    assert provider.model == "test-model"
 
 
 # ── run_triage 编排（ai_service）──
@@ -197,7 +227,7 @@ def test_run_triage_bad_provider_result():
     class BadProvider:
         mode = "mock"
 
-        def triage(self, alert):
+        def triage(self, alert, messages=None):
             return {"alert_id": alert["alert_id"], "disposition": "evil"}
 
     alert = load_alerts(DATA_PATH)[0]
