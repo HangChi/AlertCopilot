@@ -28,15 +28,15 @@ description: "Task list for AlertCopilot 002 P1 增强 + 重复告警聚合压�
 
 ### Tests first
 
-- [ ] T101 [P] [grouping] 单测：`tests/test_grouping.py` — `build_alert_groups` 分组正确性（主告警无重复不产组 / 单重复组 ALT-001←1 / 多重复组 ALT-002←2 / 全量样本 24 条目 = 20 普通 + 4 聚合），契约 §1 行为用例表逐条
+- [x] T101 [P] [grouping] 单测：`tests/test_grouping.py` — `build_alert_groups` 分组正确性（主告警无重复不产组 / 单重复组 ALT-001←1 / 多重复组 ALT-002←2 / 全量样本 24 条目 = 20 普通 + 4 聚合），契约 §1 行为用例表逐条
 
 ### Implementation
 
-- [ ] T102 [grouping] 实现 `alertcopilot/services/grouping.py`：`build_alert_groups(alerts) -> (entries, groups, invalid_duplicate_refs)` 纯函数；引用缺失/自引用/指向 duplicate 按普通条目 + `invalid_duplicate_refs` 标记（FR-112）；返回 `groups: dict[master_id -> AlertGroup]` 供展开渲染
+- [x] T102 [grouping] 实现 `alertcopilot/services/grouping.py`：`build_alert_groups(alerts) -> (entries, groups, invalid_duplicate_refs)` 纯函数；引用缺失/自引用/指向 duplicate 按普通条目 + `invalid_duplicate_refs` 标记（FR-112）；返回 `groups: dict[master_id -> AlertGroup]` 供展开渲染
 
 ### Tests second
 
-- [ ] T103 [P] [grouping] 单测：`tests/test_grouping.py` — `apply_filter`（HIGH→3 / MEDIUM→17 / LOW→10 实测数字 / 聚合条目跟随 master.original_severity / all 全通过）+ `compute_summary`（初始 all→{24,3,24} / HIGH→{3,3,3} / 研判后 pending 联动 / 确认后不变），契约 §2/§3 行为用例表逐条
+- [x] T103 [P] [grouping] 单测：`tests/test_grouping.py` — `apply_filter`（HIGH→3 / MEDIUM→13 / LOW→8 聚合后实测数字 / 聚合条目跟随 master.original_severity / all 全通过）+ `compute_summary`（初始 all→{24,3,24} / HIGH→{3,3,3} / 研判后 pending 联动 / 确认后不变），契约 §2/§3 行为用例表逐条
 
 **Checkpoint**: 聚合/过滤/统计纯函数全绿（新增 ~20 用例）——展示层派生逻辑就绪 ✅
 

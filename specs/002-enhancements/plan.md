@@ -33,7 +33,7 @@
 | 函数 | 实现要点 | 对应契约 |
 |---|---|---|
 | `build_alert_groups(alerts) -> (entries, groups, invalid_duplicate_refs)` | 单遍扫描：`duplicate_of` 有效则挂到主告警组；无效/缺失/自引用/指向 duplicate 按普通条目 + 标记 `invalid_duplicate_refs`。返回**展示条目列表**（普通告警 + 聚合组）供列表渲染与过滤使用。返回结构含 groups 便于展开渲染。 | §1 行为用例表 + 不变量 G-1~G-4 |
-| `apply_filter(entries, severity_filter) -> list` | `all` 全通过；等级过滤时普通条目按 `original_severity`、聚合条目按 `master.original_severity`。 | §2 行为用例表（HIGH→3 / MEDIUM→17 / LOW→10） |
+| `apply_filter(entries, severity_filter) -> list` | `all` 全通过；等级过滤时普通条目按 `original_severity`、聚合条目按 `master.original_severity`。 | §2 行为用例表（HIGH→3 / MEDIUM→13 / LOW→8，聚合后口径） |
 | `compute_summary(alerts, states, entries) -> {total, high, pending}` | 基于**过滤后 entries**：`total=len(entries)`（聚合计 1）、`high` 按条目 severity（聚合按 master）、`pending` 按 `states[master_id]`（组内重复不单独计数）。 | §3 行为用例表 |
 
 > **实现细节**：`build_alert_groups` 返回三元组还是独立取 groups？——返回 `(entries, groups, invalid_duplicate_refs)`

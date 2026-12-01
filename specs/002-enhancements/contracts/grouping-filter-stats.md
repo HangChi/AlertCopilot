@@ -52,9 +52,13 @@ G-3（alert_id 单组出现）、G-4（引用无效→普通条目 + 标记）�
 | 用例 | 输入 | 期望输出 |
 |---|---|---|
 | HIGH | 30 条（HIGH 3 / MEDIUM 17 / LOW 10） | 3 条（实测）；无聚合组主告警为 HIGH 之外混入 |
-| MEDIUM | 同上 | 17 条；含主告警 severity=MEDIUM 的聚合组（ALT-001/002） |
-| LOW | 同上 | 10 条（全部 normal_login 或 LOW duplicate 的主告警判定） |
+| MEDIUM | 同上 | 13 条（聚合口径：4 条 MEDIUM duplicate 折叠后不再单独占位）；含主告警 severity=MEDIUM 的聚合组（ALT-001/002） |
+| LOW | 同上 | 8 条（聚合口径：2 条 LOW duplicate 折叠）；全部 normal_login 或 LOW duplicate 的主告警判定 |
 | 聚合跟随主告警 | 主告警 ALT-001（MEDIUM）+ 组内重复（LOW/MEDIUM 混合） | 选 MEDIUM 时该聚合条目显示，选 LOW 时不显示（组内 LOW 重复不单独拉出） |
+
+> 注：MEDIUM/LOW 过滤数字为**聚合后口径**（MEDIUM 17→13、LOW 10→8），因为 6 条 duplicate
+> （MEDIUM 4：ALT-025/028/029/030、LOW 2：ALT-026/027）折叠后不再按自身 severity 单独占位；
+> 原始 30 条分布（17/10）仅存在于未聚合基线。顺序契约「先聚合再过滤」保证此口径成立。
 
 ## 3. compute_summary(alerts, states, entries) -> {total, high, pending}
 
