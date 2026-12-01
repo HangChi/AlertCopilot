@@ -20,6 +20,12 @@
  * 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 模式实例时，追加断言
  * 「模拟研判」标注存在（FR-010）——与 real 链路的 mock-badge-absent 互补。
  *
+ * 可选 VS-05 注入链路（VS-05 场景 3 自动化）：INJECT_APP_URL 指向
+ * MOCK_INJECT_INVALID=1 的 mock 实例时，追加 3 项断言——非法返回被严格校验拒绝
+ * （parse 错误提示）、不渲染任何结果内容（FR-006）、出现「重试研判」入口（FR-008）。
+ * 至此 VS-05 三个子场景（配置缺失/网络超时/非法注入）均有自动化覆盖：
+ * 配置缺失与非法注入走浏览器 e2e，网络/超时由单测（URLError/TimeoutError 分类）覆盖。
+ *
  * 前置：
  *   - 应用已启动：streamlit run alertcopilot/app.py --server.port 8601（默认端口可用 APP_URL 覆盖）
  *   - AI_PROVIDER=real 且 .env 已配置 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL
@@ -33,6 +39,8 @@
  * 环境变量（可选）：
  *   APP_URL         应用地址，默认 http://127.0.0.1:8601
  *   MOCK_APP_URL    可选 mock 模式实例地址，设置后追加「模拟研判」标注断言
+ *   INJECT_APP_URL  可选「非法返回注入」实例地址（MOCK_INJECT_INVALID=1 的 mock 模式），
+ *                   设置后追加 VS-05 场景 3 断言：非法返回被拒、parse 错误提示、不渲染结果、可重试
  *   CHROME_EXEC     浏览器可执行文件路径，默认从 ms-playwright 缓存自动探测
  *   TIMEOUT_MODEL   等待模型返回的上限毫秒，默认 60000
  */
@@ -43,6 +51,7 @@ const path = require("path");
 
 const APP_URL = process.env.APP_URL || "http://127.0.0.1:8601";
 const MOCK_APP_URL = process.env.MOCK_APP_URL || "";
+const INJECT_APP_URL = process.env.INJECT_APP_URL || "";
 
 // CHROME_EXEC 未显式指定时，从 ms-playwright 缓存自动探测 chrome-headless-shell
 // 各版本目录（chromium_headless_shell-<ver> / chromium-<ver>），不再硬编码版本号（跨机器/升级友好）。
@@ -94,8 +103,11 @@ const log = (name, ok, detail = "") => {
     headless: true,
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-  // Streamlit 是 SPA（websocket 长连接），networkidle 永不达成；domcontentloaded 后需等组件实际挂载
+  // Streamlit 是 SPA（websocket 长连接），networkidle 永不达成；domcontentloaded 后需等组件实际挂载。
+  // 冷启动时首帧 DOM 可能晚于 domcontentloaded 挂载（实测约 3s 渐进渲染）——
+  // 先等应用主体（统计区文本）出现，再等交互组件。
   await page.goto(APP_URL, { waitUntil: "domcontentloaded" });
+  await page.getByText("告警总数", { exact: false }).first().waitFor({ timeout: 30000 });
   await page.waitForSelector('input[type="radio"]', { timeout: 20000 });
   await page.waitForTimeout(1500); // 等剩余组件（统计 metric / 聚合徽标）渲染稳定
 
@@ -133,7 +145,7 @@ const log = (name, ok, detail = "") => {
   await page.locator('button:has-text("开始 AI 研判")').click();
   let sawAnalyzing = false;
   try {
-    await page.waitForSelector('text=研判中', { timeout: 5000 });
+    await page.getByText("研判中").first().waitFor({ timeout: 5000 });
     sawAnalyzing = true;
   } catch {}
   log("loading state shown", sawAnalyzing, "点击后应出现研判中加载态（spinner）");
@@ -157,10 +169,46 @@ const log = (name, ok, detail = "") => {
   if (MOCK_APP_URL) {
     const mockPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     await mockPage.goto(MOCK_APP_URL, { waitUntil: "domcontentloaded" });
-    await mockPage.waitForSelector('text=告警总数', { timeout: 20000 });
+    await mockPage.getByText("告警总数").first().waitFor({ timeout: 20000 });
     const mockBody = await mockPage.innerText("body");
     log("mock badge present", mockBody.includes("模拟研判"), "mock 模式应显示「模拟研判」标注");
     await mockPage.close();
+  }
+
+  // 可选 VS-05 场景 3 注入链路：INJECT_APP_URL 指向 MOCK_INJECT_INVALID=1 的 mock 实例。
+  // 注入非法 TriageResult → run_triage 严格校验拒绝（AIValidationError, kind=parse）→
+  // 界面应显示 parse 类错误提示、不渲染任何结果分区、出现「重试研判」入口（FR-006/FR-008）。
+  if (INJECT_APP_URL) {
+    const injectPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    await injectPage.goto(INJECT_APP_URL, { waitUntil: "domcontentloaded" });
+    await injectPage.waitForSelector('input[type="radio"]', { timeout: 20000 });
+    await injectPage.waitForTimeout(1500);
+    // 选中一条普通告警，触发研判（注入实例无真实模型，返回极快）
+    await injectPage.locator('label:has-text("ALT-003")').click();
+    await injectPage.waitForTimeout(800);
+    await injectPage.locator('button:has-text("开始 AI 研判")').click();
+    // 校验失败立即落 review→failed，错误提示与重试按钮出现
+    await injectPage.waitForSelector('button:has-text("重试研判")', { timeout: 10000 });
+    const injectBody = await injectPage.innerText("body");
+    // parse 错误提示（FR-008 分类提示；页面用 kind != config/network 分支渲染「无法解析或不符合格式」）
+    log(
+      "inject parse error shown",
+      injectBody.includes("无法解析或不符合格式") || injectBody.includes("不符合格式"),
+      "非法返回应提示解析/格式错误"
+    );
+    // 不渲染结果分区（FR-006：未校验内容绝不渲染）
+    log(
+      "inject result not rendered",
+      !injectBody.includes("行为定性") && !injectBody.includes("研判结果"),
+      "非法返回不应渲染任何结果内容"
+    );
+    // 重试入口存在（FR-008：失败可感知与重试）
+    log(
+      "inject retry available",
+      injectBody.includes("重试研判"),
+      "失败后应出现重试研判入口"
+    );
+    await injectPage.close();
   }
 
   await page.screenshot({ path: "/tmp/e2e_ok.png", fullPage: true });

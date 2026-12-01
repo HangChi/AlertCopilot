@@ -62,6 +62,6 @@ Phase 1 输出：可执行的端到端验证场景。每条对应 spec 的 Accep
 | VS-103 | FR-104/105, SC-103 | ✅ | review/confirmed 均有 JSON+MD 下载按钮（文件名 ALT-xxx-triage.json\|md）；确认后仍可导出；pending 无入口 |
 | VS-104 | FR-106/107, SC-104 | ✅ | 研判 A、B → 历史两条；确认 A → confirmed 同步；点击历史零状态迁移（AppTest 断言 states 不变） |
 | VS-105 | FR-108/109/110, SC-105 | ✅ | 24 展示条目（20 普通 + 4 聚合）；展开 ALT-002 见 ALT-026/030 明细；查看 ALT-030 详情切换成功；展开态 rerun 持久 |
-| VS-106 | SC-106 | ✅ | pytest 80 passed（42 基线 + 24 grouping + 14 exports/history，总量 ≥50）；e2e 12 项断言全绿（8 既有 + 4 追加） |
+| VS-106 | SC-106 | ✅ | pytest 96 passed（42 基线 + 24 grouping + 14 exports/history + 8 AppTest 冒烟 + 4 容错 + 4 注入，总量 ≥50）；e2e 16 项断言全绿（8 既有 + 4 追加 + mock/inject 可选链路） |
 
 > 全部场景在 002 实现完成后已验证通过（2026-12-01，AppTest 交互冒烟 + playwright 真实浏览器 e2e）。

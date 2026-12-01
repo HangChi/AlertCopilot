@@ -149,6 +149,44 @@ def test_mock_normal_login_benign():
     assert result["risk_level"] == "LOW"
 
 
+# ── VS-05 场景 3：非法返回注入（MOCK_INJECT_INVALID）──
+
+
+def test_mock_inject_invalid_fails_validation():
+    """注入非法结果 → run_triage 严格校验拒绝（AIValidationError, kind=parse），不渲染未校验内容。"""
+    alert = load_alerts(DATA_PATH)[0]
+    provider = MockProvider(inject_invalid=True)
+    with pytest.raises(AIValidationError) as excinfo:
+        run_triage(alert, provider)
+    assert excinfo.value.kind == "parse"
+
+
+def test_mock_inject_invalid_off_by_default():
+    """默认不注入：MockProvider() 生成结果仍可被校验器接受。"""
+    alert = load_alerts(DATA_PATH)[0]
+    assert not MockProvider().inject_invalid
+    result = run_triage(alert, MockProvider())
+    assert result["alert_id"] == alert["alert_id"]
+
+
+def test_create_provider_mock_inject_env(monkeypatch):
+    """MOCK_INJECT_INVALID=1 → 工厂返回注入模式 MockProvider。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.setenv("MOCK_INJECT_INVALID", "1")
+    monkeypatch.setattr("alertcopilot.services.ai_provider._load_dotenv", lambda: None)
+    provider = create_provider()
+    assert provider.mode == "mock"
+    assert provider.inject_invalid is True
+
+
+def test_create_provider_mock_inject_env_off(monkeypatch):
+    """MOCK_INJECT_INVALID 未设置/为 0 → 不注入。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    monkeypatch.setattr("alertcopilot.services.ai_provider._load_dotenv", lambda: None)
+    assert create_provider().inject_invalid is False
+
+
 # ── T017: RealProvider 配置缺失 / 解析 ──
 
 

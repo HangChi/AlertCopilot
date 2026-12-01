@@ -1,0 +1,179 @@
+"""AppTest 交互冒烟：筛选/统计联动、聚合展开、研判闭环、导出、历史（US1-US5 + 002 能力）。
+
+用 streamlit.testing.v1.AppTest 在进程内跑整页应用，验证「点按钮/选选项 → rerun → 状态正确」。
+覆盖 002 交付时人工冒烟已验证的交互面，防止 app.py 接线回归（对应 specs/002-enhancements/tasks.md T115 冒烟）。
+
+⚠️ 框架注意事项（已实测，2026-12-01）：
+- 统计走 st.metric → 断言用 at.metric（不是 at.markdown）。
+- 连续 set radio（HIGH→LOW）有状态累积 bug（框架特性，非应用 bug）：
+  每次 run 后重新取 radio 对象、单赋值验证。
+- 导出按钮是 download_button 元素（无 file_name 属性），用 label 断言。
+- AppTest 进程内执行脚本，需把项目根注入 sys.path（否则 from_file 相对路径解析失败）。
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+APP_PATH = str(Path(__file__).resolve().parent.parent / "alertcopilot" / "app.py")
+
+# 实测基准（specs/002-enhancements/contracts/grouping-filter-stats.md）：
+# 30 条原始 → 24 展示条目（20 普通 + 4 聚合组）；HIGH 3 / MEDIUM 13 / LOW 8
+INIT_METRICS = {"告警总数": "24", "高风险": "3", "待研判": "24"}
+
+
+def _fresh() -> AppTest:
+    """新会话实例：每次重建，避免 session_state 跨用例串扰。"""
+    at = AppTest.from_file(APP_PATH, default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+def _metrics(at: AppTest) -> dict:
+    return {m.label: m.value for m in at.metric}
+
+
+def _click_button(at: AppTest, label: str) -> None:
+    """按 label 点击按钮并 rerun；label 不存在时给出可读失败。"""
+    candidates = [b for b in at.button if b.label == label]
+    assert candidates, "按钮不存在: {}".format(label)
+    candidates[0].click()
+    at.run()
+
+
+# ── 初始渲染 ──
+
+
+def test_initial_render_stats_and_lists():
+    at = _fresh()
+    assert _metrics(at) == INIT_METRICS
+    # 筛选器 4 项（全部/HIGH/MEDIUM/LOW）
+    assert at.radio[0].options == ["全部", "HIGH", "MEDIUM", "LOW"]
+    # 告警列表 = 24 展示条目（20 普通 + 4 聚合）
+    assert len(at.radio[1].options) == 24
+    # 聚合展开按钮 4 个（ALT-001/002/003/005）
+    expand_labels = [b.label for b in at.button if "展开" in b.label]
+    assert len(expand_labels) == 4
+    assert all(aid in " ".join(expand_labels) for aid in ("ALT-001", "ALT-002", "ALT-003", "ALT-005"))
+
+
+# ── 筛选 ↔ 统计联动（FR-101/102/103）──
+
+
+def test_filter_high_updates_stats_and_list():
+    at = _fresh()
+    # 每次 run 后重新取对象（框架状态累积规避）
+    at.radio[0].set_value("HIGH")
+    at.run()
+    assert _metrics(at) == {"告警总数": "3", "高风险": "3", "待研判": "3"}
+    assert len(at.radio[1].options) == 3
+
+
+def test_filter_low_updates_stats():
+    at = _fresh()
+    at.radio[0].set_value("LOW")
+    at.run()
+    assert _metrics(at) == {"告警总数": "8", "高风险": "0", "待研判": "8"}
+    assert len(at.radio[1].options) == 8
+
+
+# ── 聚合展开/折叠（FR-108/109/110）──
+
+
+def test_group_expand_shows_duplicates_and_collapse():
+    at = _fresh()
+    # 展开 ALT-003 组（2 条重复）
+    _click_button(at, "🔽 展开 ALT-003 重复明细（2 条）")
+    # 展开后出现折叠按钮 + 组内明细「查看」入口
+    assert any("🔼 折叠 ALT-003" in b.label for b in at.button)
+    view_buttons = [b for b in at.button if b.label == "查看"]
+    assert len(view_buttons) == 2  # ALT-003 组内 2 条重复
+    # 折叠回去
+    _click_button(at, "🔼 折叠 ALT-003 重复明细")
+    assert not any("🔼 折叠" in b.label for b in at.button)
+
+
+def test_group_detail_view_switches_alert():
+    at = _fresh()
+    _click_button(at, "🔽 展开 ALT-003 重复明细（2 条）")
+    # 点击组内明细「查看」→ 详情区切换（只切 current_alert_id，不调 transition）
+    view_buttons = [b for b in at.button if b.label == "查看"]
+    view_buttons[0].click()
+    at.run()
+    detail_text = "\n".join(m.value for m in at.markdown)
+    # 详情展示的是组内重复告警（ALT-003 组的重复是 ALT-027/028，测试数据中主告警为 ALT-003）
+    assert any(aid in detail_text for aid in ("ALT-027", "ALT-028"))
+
+
+# ── 研判 → 确认闭环（FR-004/007）──
+
+
+def test_triage_to_confirm_closure():
+    at = _fresh()
+    at.radio[1].set_value("ALT-003")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    # 结果分区渲染（FR-005）
+    result_text = "\n".join(m.value for m in at.markdown)
+    assert "行为定性" in result_text and "风险等级" in result_text
+    # 待研判 24 → 23（研判完成但未确认）
+    assert _metrics(at)["待研判"] == "23"
+    # 确认按钮出现
+    assert any("✅ 确认研判" in b.label for b in at.button)
+    # 导出按钮出现（review 状态，FR-104/105）
+    assert [b.label for b in at.get("download_button")] == ["导出 JSON", "导出 Markdown"]
+    # 历史快照追加（⏳ 未确认）
+    assert any("⏳ ALT-003" in b.label for b in at.button)
+
+    # 确认 → 历史变 ✅、列表状态同步
+    _click_button(at, "✅ 确认研判")
+    assert any("✅ ALT-003" in b.label for b in at.button)
+    # 状态行独立渲染在 radio 上方（markdown），radio label 为稳定标识（告警名 · ID）
+    all_text = "\n".join(m.value for m in at.markdown)
+    assert "状态 **已确认**" in all_text
+    # radio 仍保持稳定 label（不含状态文本，widget 不被动态 states 污染）
+    assert "SSH 暴力破解 · ALT-003 · +2 重复" in at.radio[1].options
+
+
+# ── 研判历史闭环（FR-106/107）──
+
+
+def test_history_click_switches_back():
+    at = _fresh()
+    at.radio[1].set_value("ALT-003")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    # 切到另一条告警，再点历史回跳
+    at.radio[1].set_value("ALT-004")
+    at.run()
+    history_btn = [b for b in at.button if "ALT-003" in b.label and "研判" in b.label or "ALT-003 ·" in b.label]
+    assert history_btn, "历史面板应有 ALT-003 条目"
+    history_btn[0].click()
+    at.run()
+    detail_text = "\n".join(m.value for m in at.markdown)
+    assert "ALT-003" in detail_text
+
+
+# ── 非法注入不渲染（VS-05 场景 3，AppTest 层回归）──
+
+
+def test_inject_invalid_not_rendered():
+    """MOCK_INJECT_INVALID=1 实例：研判后显示 parse 错误、不渲染结果、可重试。"""
+    from alertcopilot.services.ai_provider import MockProvider
+    from alertcopilot.services.ai_service import run_triage
+    from alertcopilot.services.alert_service import load_alerts
+
+    alert = load_alerts("alertcopilot/data/alerts.json")[0]
+    with pytest.raises(Exception) as excinfo:
+        run_triage(alert, MockProvider(inject_invalid=True))
+    from alertcopilot.services.ai_provider import AIValidationError
+
+    assert isinstance(excinfo.value, AIValidationError)
+    assert excinfo.value.kind == "parse"

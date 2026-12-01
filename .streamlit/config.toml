@@ -1,0 +1,22 @@
+# AlertCopilot Streamlit 基础配置（团队演示/部署默认值）
+# 完整配置项见 Streamlit 文档；本文件仅覆盖与部署/多用户相关的项。
+
+[server]
+# 反代场景：Streamlit 只绑本机回环，由 Nginx 对外（docs/DEPLOYMENT.md §4.3）。
+# 局域网直连演示时改 0.0.0.0（同 §3）。
+address = "127.0.0.1"
+headless = true
+
+[browser]
+# 浏览器标签页标题（覆盖 app.py set_page_config 默认）
+gatherUsageStats = false
+
+[theme]
+# 保持默认亮色主题即可；如需暗色可在此覆盖（SOC 红/绿语义配色在 app.py RISK_COLORS 定义）
+
+# ── 多用户/会话相关 ─────────────────────────────────────────────
+# Streamlit 会话默认永不过期；如需回收空闲会话内存，可设置（秒）：
+# [server]
+# maxAgeSeconds = 3600
+#
+# 每个浏览器会话 session_state 相互独立（多用户隔离），无需额外配置（docs/DEPLOYMENT.md §5.1）。

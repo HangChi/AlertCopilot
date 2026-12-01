@@ -187,6 +187,7 @@ def render_alert_list(filtered: list, groups: dict) -> None:
         return
 
     items = []
+    status_rows = []
     for entry in filtered:
         alert_id = _entry_alert_id(entry)
         state = states.get(alert_id, PENDING)
@@ -197,26 +198,44 @@ def render_alert_list(filtered: list, groups: dict) -> None:
         )
         color = RISK_COLORS.get(severity, "#757575")
         state_label = STATUS_LABELS.get(state, state)
-        line = (
-            f"**{_entry_label(entry)}** · "
-            f"来源 {entry['master']['source_ip'] if 'master' in entry else entry['source_ip']} · "
-            f"风险 <span style='color:{color}'>{severity}</span> · "
-            f"状态 **{state_label}**"
+        # radio option：稳定纯文本 label（不依赖动态 states、无富文本）。
+        # ⚠️ 2026-12-01 实测：format_func 若返回「含状态文本 + **/span 富文本」的动态 label，
+        # 研判/确认后 states 变化会把 widget 识别为新组件 → DOM 选中态丢失、
+        # 后续 rerun 把完整富文本 label 污染为 option value（on_change 收到非法值）→ 详情区丢失当前告警。
+        # 故 widget 只承载稳定标识「告警名 · ID」，动态状态行独立渲染在 radio 上方。
+        items.append((alert_id, _entry_label(entry)))
+        status_rows.append(
+            "{} · 来源 {} · 风险 <span style='color:{}'>{}</span> · 状态 **{}**".format(
+                alert_id,
+                entry["master"]["source_ip"] if "master" in entry else entry["source_ip"],
+                color,
+                severity,
+                state_label,
+            )
         )
-        items.append((alert_id, line))
 
     # 预构建 aid → label 映射：radio format_func 由 O(n) 线性查找降为 O(1) 字典查询
     labels_by_id = {aid: line for aid, line in items}
 
-    selected = st.radio(
+    # 动态状态行独立渲染（与 radio widget 解耦，widget 保持稳定）
+    if status_rows:
+        st.markdown("\n\n".join(status_rows))
+
+    # 告警选择器：固定 key + on_change 写入 current_alert_id。
+    # 用回调而非渲染后赋值——否则历史回跳/组内「查看」按钮设置的 current_alert_id
+    # 会在 rerun 时被 radio 的旧 widget 状态覆盖（修复 2026-12-01 AppTest 冒烟发现）。
+    def _on_alert_selected() -> None:
+        st.session_state.current_alert_id = st.session_state.alert_selector
+
+    st.radio(
         "选择一条告警查看详情：",
         options=[item[0] for item in items],
         format_func=lambda i: labels_by_id[i],
         index=None,
+        key="alert_selector",
+        on_change=_on_alert_selected,
         label_visibility="collapsed",
     )
-    if selected is not None:
-        st.session_state.current_alert_id = selected
 
     # 聚合展开区（FR-109/110）：每个聚合条目下渲染展开/折叠按钮 + 组内明细
     render_group_expanders(filtered, groups)

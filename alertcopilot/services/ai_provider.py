@@ -203,16 +203,37 @@ class RealProvider:
 
 
 class MockProvider:
-    """模拟供应商：按 scenario/context 生成差异化结果（contracts §4），不发网络请求（FR-010）。"""
+    """模拟供应商：按 scenario/context 生成差异化结果（contracts §4），不发网络请求（FR-010）。
+
+    inject_invalid=True 时注入非法枚举（VS-05 场景 3）——用于浏览器端 e2e 验证
+    「严格校验拒绝非法返回、界面报 parse 错误且不渲染结果」（FR-006）。
+    """
 
     mode = "mock"
+
+    def __init__(self, inject_invalid: bool = False) -> None:
+        self.inject_invalid = inject_invalid
 
     def triage(self, alert: dict, messages: list[dict] | None = None) -> dict:
         """模拟供应商：按 scenario/context 生成差异化结果（contracts §4），不发网络请求（FR-010）。
 
         messages 参数仅为保持与 RealProvider 接口一致，Mock 忽略其内容。
+        inject_invalid=True 时返回非法 TriageResult（disposition/risk_level 越界），
+        由 run_triage 的 validate_triage_result 严格校验拒绝（抛 AIValidationError，kind=parse）。
         """
         alert_id = alert["alert_id"]
+        if self.inject_invalid:
+            # VS-05 场景 3：构造非法返回（Mock 注入）→ 校验失败，不渲染未校验内容
+            return {
+                "alert_id": alert_id,
+                "disposition": "not_a_real_disposition",
+                "risk_level": "SEVERE",
+                "attack_type": "",
+                "summary": "",
+                "evidence": ["x"],
+                "uncertainties": ["y"],
+                "recommendations": ["z"],
+            }
         scenario = alert.get("scenario", "")
         context = alert.get("context") or {}
         raw_log = alert.get("raw_log")
@@ -414,4 +435,6 @@ def create_provider() -> AIProvider:
             model=os.environ.get("LLM_MODEL", "").strip(),
             timeout=_parse_timeout_seconds(os.environ.get("LLM_TIMEOUT_SECONDS")),
         )
-    return MockProvider()
+    # mock：MOCK_INJECT_INVALID=1 时注入非法返回（VS-05 场景 3 演示/验证专用）
+    inject_invalid = os.environ.get("MOCK_INJECT_INVALID", "").strip() in {"1", "true", "True"}
+    return MockProvider(inject_invalid=inject_invalid)

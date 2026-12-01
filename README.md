@@ -34,7 +34,7 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 84 个用例（42 基线 + 002 新增 38 + 配置容错 4），覆盖数据/状态机/校验器/聚合/导出/历史 |
+| 测试 | pytest | 96 个用例（42 基线 + 002 新增 38 + 配置容错 4 + 注入 4 + AppTest 冒烟 8），覆盖数据/状态机/校验器/聚合/导出/历史 |
 
 ## 002 增强能力（筛选 / 统计 / 导出 / 历史 / 聚合）
 
@@ -100,12 +100,15 @@ streamlit run alertcopilot/app.py
 
 ```bash
 python -m pytest -q
-# 80 passed
+# 96 passed（含 AppTest 交互冒烟 8 项）
 ```
 
 ### 浏览器端 e2e（playwright，可选）
 
-覆盖 VS-02/03/04 真实模型链路 + 002 界面回归（13 项断言：真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 / 筛选器选项 ≥4；可选 MOCK 链路追加「模拟研判」标注断言）。
+覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + VS-05 场景 3 非法返回注入（13 + 可选追加断言）：
+真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 /
+筛选器选项 ≥4；可选 MOCK 链路追加「模拟研判」标注断言；可选 INJECT 链路追加
+「非法返回 → parse 错误提示 → 不渲染结果 → 可重试」三项断言（VS-05 场景 3 自动化）。
 
 前置：应用运行中且 `AI_PROVIDER=real`、`.env` 已配置真实模型密钥、本机已装 playwright 运行环境。
 
@@ -119,9 +122,15 @@ node scripts/e2e/triage_e2e.cjs
 MOCK_APP_URL=http://127.0.0.1:8603 \
 node scripts/e2e/triage_e2e.cjs
 # 13/13 全绿
+
+# 可选：追加 VS-05 场景 3 非法返回注入断言（指向 MOCK_INJECT_INVALID=1 的 mock 实例）
+# 启动：AI_PROVIDER=mock MOCK_INJECT_INVALID=1 streamlit run alertcopilot/app.py --server.port 8604
+MOCK_APP_URL=http://127.0.0.1:8603 INJECT_APP_URL=http://127.0.0.1:8604 \
+node scripts/e2e/triage_e2e.cjs
+# 16/16 全绿
 ```
 
-端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
+端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `INJECT_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
 
 ## 目录结构
 
@@ -130,7 +139,7 @@ alertcopilot/
 ├── app.py                    # Streamlit 主应用（筛选/列表/详情/研判/确认/导出/历史；聚合结果跨 rerun 缓存）
 ├── services/
 │   ├── alert_service.py      # 数据加载校验 + 五态状态机
-│   ├── ai_provider.py        # AIProvider 抽象 + RealProvider + MockProvider + 校验器
+│   ├── ai_provider.py        # AIProvider 抽象 + RealProvider + MockProvider + 校验器 + 非法注入钩子（VS-05）
 │   ├── ai_service.py         # Prompt 组装 + run_triage 编排
 │   ├── grouping.py           # 聚合/过滤/统计纯函数（build_alert_groups/apply_filter/compute_summary）
 │   ├── exports.py            # 导出纯函数（build_export_json / build_export_markdown，零写盘）
@@ -140,11 +149,13 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（13 项断言）
-tests/                        # pytest 用例（84 个：基线 42 + 002 新增 38 + 容错 4）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（13 + 可选追加断言）
+tests/                        # pytest 用例（96 个：基线 42 + 002 新增 38 + 容错 4 + 注入 4 + AppTest 冒烟 8）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
+docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话隔离/演进路径）
+.streamlit/config.toml        # Streamlit 基础配置（回环绑定/反代适配）
 ```
 
 ## 文档导航
@@ -167,6 +178,7 @@ docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 | `specs/002-enhancements/tasks.md` | 002 任务清单：5 Phase / 20 任务 + 完成状态追溯表 | 项目管理 |
 | `specs/002-enhancements/quickstart.md` | VS-101~VS-106 端到端验证场景与验证记录 | 验收/演示 |
 | `docs/AlertCopilot_PRD.docx` | PRD 原始需求输入 | 需求 |
+| `docs/DEPLOYMENT.md` | 部署与多用户指南：局域网/systemd/Nginx 反代/会话隔离/演进路径 | 运维/部署 |
 
 另见 `docs/AlertCopilot_PRD.docx`（PRD 原始需求输入）。
 
@@ -178,8 +190,15 @@ docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
   人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约 / 002 范围）与最终验收。
 - **实际投入时间**：约 4 小时（001 文档 + 实现）；002 增量（筛选/统计/导出/历史/聚合）约 2 小时。
 - **未完成项**：
-  1. 浏览器端 e2e：正常链路（VS-02/03/04）已用 playwright 全流程自动化验证（12/12 全绿）；VS-05 场景 3「非法返回注入」与 002 聚合展开链路的浏览器端自动化未做，需手动演示（单测 + AppTest 已覆盖）。
-  2. 部署/多用户场景未涉及（MVP 为本地单机演示）。
+  1. VS-05 场景 3「非法返回注入」的浏览器端自动化已补齐（`INJECT_APP_URL` 链路，单测 + e2e 双覆盖）；
+     002 聚合展开链路的浏览器端 e2e 仍未自动化（AppTest 冒烟已覆盖，见 `tests/test_app_smoke.py`）。
+  2. 部署/多用户场景已落地指南与基础配置（`docs/DEPLOYMENT.md` + `.streamlit/config.toml`）：
+     会话级多用户隔离开箱即用；账号体系/跨会话共享历史为演进路径（§5.3），MVP 不涉及。
+- **已知缺陷修复**（2026-12-01 e2e 捕获）：告警列表 radio 的 option label 曾依赖动态 `states` 并含富文本
+  （`**`/`<span>`），研判/确认后 states 变化导致 widget 被识别为新组件 → DOM 选中态丢失、
+  后续 rerun 把完整富文本 label 污染为 option value → 确认后详情区丢失当前告警。
+  已修复：radio label 静态化（稳定标识「告警名 · ID」），状态行独立渲染在列表上方（`tests/test_app_smoke.py` 同步断言）。
+  教训：**Streamlit widget 的 `format_func` 返回内容必须稳定且为纯文本**，动态状态/富文本应渲染在 widget 之外。
 - **真实模型接入**（2026-12-01 已验证）：配置 `.env` 中 `AI_PROVIDER=real` + `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`
   即可切换真实研判（OpenAI 兼容 `/chat/completions`，`response_format=json_object`）。
   已实测 ssh_bruteforce → suspicious/HIGH·MEDIUM、normal_login → benign_likely/LOW、
