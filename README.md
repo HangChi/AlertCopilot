@@ -187,7 +187,7 @@ python -m pytest -q
 ### 浏览器端 e2e（playwright，可选）
 
 覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + 003 映射分区 + 004 智能聚合/上下文 + 005 反馈入口/空状态
-+ VS-05 场景 3 非法返回注入（26 + 可选追加断言）：
++ VS-05 场景 3 非法返回注入（29 + 可选追加断言）：
 真实模型徽标 / 加载态 / 分区结果 / ATT&CK 映射分区 / 上下文丰富区块 / 反馈入口与面板空状态 /
 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 / 筛选器选项 ≥4 /
 聚合展开→明细→查看→折叠闭环 / 智能组条目与展开（+来源标注、与预埋组并存）；
@@ -201,18 +201,19 @@ python -m pytest -q
 NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
 PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
 node scripts/e2e/triage_e2e.cjs
-# 26/26 全绿（SUMMARY 全 ✓：含 003 映射、004 智能组/上下文、005 反馈入口与空状态）
+# 29/29 全绿（SUMMARY 全 ✓：含 003 映射、004 智能组/上下文、005 反馈入口与空状态、
+#         筛选器单击即生效）
 
 # 可选：追加 mock 模式断言（模拟研判标注 + 映射固定值，指向另一个 mock 实例）
 MOCK_APP_URL=http://127.0.0.1:8603 \
 node scripts/e2e/triage_e2e.cjs
-# 29/29 全绿
+# 32/32 全绿
 
 # 可选：追加 VS-05 场景 3 非法返回注入断言（指向 MOCK_INJECT_INVALID=1 的 mock 实例）
 # 启动：AI_PROVIDER=mock MOCK_INJECT_INVALID=1 streamlit run alertcopilot/app.py --server.port 8604
 MOCK_APP_URL=http://127.0.0.1:8603 INJECT_APP_URL=http://127.0.0.1:8604 \
 node scripts/e2e/triage_e2e.cjs
-# 32/32 全绿
+# 35/35 全绿
 ```
 
 端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `INJECT_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
@@ -239,7 +240,7 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（26 主链路 + MOCK/INJECT 可选追加）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（29 主链路 + MOCK/INJECT 可选追加）
 tests/                        # pytest 用例（281 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK/智能聚合/上下文/反馈/AppTest）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
@@ -305,7 +306,7 @@ design/                       # 界面设计交付：高保真 HTML 原型 + 设
   - 模拟数据准备：约 20 分钟（字段设计、`generate_alerts.py` 生成与校验）
   - 核心产品开发：约 385 分钟（001 闭环约 150 + 002 筛选/统计/导出/历史/聚合约 90
     + 003 ATT&CK 映射约 60 + 004 智能聚合/上下文约 40 + 005 反馈闭环约 45）
-  - 测试与优化：约 80 分钟（pytest 281 用例、playwright e2e 26~32 项、真实模型链路验证、关键 bug 修复）
+  - 测试与优化：约 80 分钟（pytest 281 用例、playwright e2e 29~35 项、真实模型链路验证、关键 bug 修复）
   - 整理交付说明：约 30 分钟（README、验证记录表、文档核对回改）
   > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时，003 增量约 1 小时，004 增量约 1 小时，
   > 005 增量约 1 小时；上表为按活动类别的大致归并。

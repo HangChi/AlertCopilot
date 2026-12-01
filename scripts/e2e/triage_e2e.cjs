@@ -150,6 +150,42 @@ const log = (name, ok, detail = "") => {
   const filterLabels = await page.locator('label:has-text("全部"), label:has-text("HIGH"), label:has-text("MEDIUM"), label:has-text("LOW")').count();
   log("filter options present", filterLabels >= 4, `筛选器选项数=${filterLabels}`);
 
+  // 002 追加断言 11b：筛选「单击一次」即生效（回归防护）
+  // ⚠️ 2026-12-02 曾出现「第一次点击不生效、要再点一次」：radio 传了 index=，
+  // 该参数随筛选值变化会改变 widget 身份，Streamlit 当成新控件用默认值渲染。
+  // 此类问题 AppTest 抓不到（它直接写控件值），只有真实点击能暴露，故在此加断言。
+  const queueRows = () =>
+    page.locator('[data-testid="stRadioGroup"][aria-orientation="vertical"] label').count();
+  const seg = (t) =>
+    page.locator(`[data-testid="stRadioGroup"][aria-orientation="horizontal"] label:has-text("${t}")`);
+
+  const allRows = await queueRows();
+  await seg("HIGH").click();
+  await page.waitForTimeout(1500);
+  const highRows = await queueRows();
+  log(
+    "filter applies on first click",
+    highRows > 0 && highRows !== allRows,
+    `全部=${allRows} 条，单击 HIGH 后=${highRows} 条（应一次性变化）`
+  );
+
+  await seg("LOW").click();
+  await page.waitForTimeout(1500);
+  const lowRows = await queueRows();
+  log(
+    "filter switches on first click",
+    lowRows > 0 && lowRows !== highRows,
+    `HIGH=${highRows} 条，单击 LOW 后=${lowRows} 条（连续切换也应一次生效）`
+  );
+
+  await seg("全部").click();
+  await page.waitForTimeout(1500);
+  log(
+    "filter reset to all",
+    (await queueRows()) === allRows,
+    `恢复「全部」后应回到 ${allRows} 条`
+  );
+
   const radios = await page.locator('input[type="radio"]').count();
   log("alert list >=5", radios >= 5, `radio count=${radios}`);
 

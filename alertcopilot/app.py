@@ -202,17 +202,19 @@ def render_filter() -> str:
     """风险等级筛选器（FR-101）；返回当前过滤条件。
 
     label 视觉隐藏但保留 aria-label：视觉上呈现为分段控件（design §4）。
+
+    ⚠️ 只传 key、不传 index：index 随筛选值变化会改变 widget 身份，Streamlit 把每次
+    切换都当成「新建控件」并用默认值渲染 → 表现为第一次点击不生效、要再点一次。
+    key 交给 Streamlit 托管后，值存于 session_state["severity_filter"]（init 里给默认值）。
     """
-    selected = st.radio(
+    return st.radio(
         "按风险等级筛选：",
         options=list(VALID_FILTERS),
         format_func=lambda v: FILTER_LABELS[v],
-        index=list(VALID_FILTERS).index(st.session_state.severity_filter),
         horizontal=True,
         label_visibility="collapsed",
+        key="severity_filter",
     )
-    st.session_state.severity_filter = selected
-    return selected
 
 
 def _entry_label(entry: dict) -> str:
