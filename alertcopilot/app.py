@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 
 import streamlit as st
 
@@ -24,6 +25,14 @@ from alertcopilot.services.alert_service import (
     new_state_map,
     transition,
 )
+from alertcopilot.services.exports import build_export_json, build_export_markdown
+from alertcopilot.services.grouping import (
+    VALID_FILTERS,
+    apply_filter,
+    build_alert_groups,
+    compute_summary,
+)
+from alertcopilot.services.history import record_history_entry, set_history_confirmed
 
 DATA_PATH = "alertcopilot/data/alerts.json"
 
@@ -63,6 +72,13 @@ def init_session_state() -> None:
         st.session_state.ai_error = None
     if "provider_mode" not in st.session_state:
         st.session_state.provider_mode = create_provider().mode
+    # 002 会话键（data-model §4）
+    if "severity_filter" not in st.session_state:
+        st.session_state.severity_filter = "all"
+    if "expanded_groups" not in st.session_state:
+        st.session_state.expanded_groups = set()
+    if "triage_history" not in st.session_state:
+        st.session_state.triage_history = []
 
 
 def current_alert() -> dict | None:
@@ -90,24 +106,90 @@ def render_header() -> None:
     st.info("⚠️ 当前展示为 **模拟数据**（scripts/generate_alerts.py 生成），仅用于演示与验证。")
 
 
-def render_alert_list() -> None:
+def render_stats(summary: dict) -> None:
+    """顶部统计三数字（FR-102/103）：总数（过滤后条目）/ 高风险 / 待研判。"""
+    cols = st.columns(3)
+    cols[0].metric("告警总数", summary["total"])
+    cols[1].metric("高风险", summary["high"])
+    cols[2].metric("待研判", summary["pending"])
+
+
+def render_filter() -> str:
+    """风险等级筛选器（FR-101）；返回当前过滤条件。"""
+    labels = {"all": "全部", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW"}
+    selected = st.radio(
+        "按风险等级筛选：",
+        options=list(VALID_FILTERS),
+        format_func=lambda v: labels[v],
+        index=list(VALID_FILTERS).index(st.session_state.severity_filter),
+        horizontal=True,
+    )
+    st.session_state.severity_filter = selected
+    return selected
+
+
+def _entry_label(entry: dict) -> str:
+    """展示条目标识：普通告警为告警名 · id；聚合条目为「主告警名 · master_id · +N 重复」（FR-108）。"""
+    if "master" in entry:
+        master = entry["master"]
+        return "{} · {} · +{} 重复".format(
+            master["alert_name"], master["alert_id"], entry["duplicate_count"]
+        )
+    return "{} · {}".format(entry["alert_name"], entry["alert_id"])
+
+
+def _entry_alert_id(entry: dict) -> str:
+    """展示条目标识对应的 alert_id（聚合条目取主告警 id，G-3 保证不重叠）。"""
+    return entry["master"]["alert_id"] if "master" in entry else entry["alert_id"]
+
+
+def render_pipeline() -> tuple[list, dict]:
+    """渲染管线（顺序即契约）+ 顶部统计（FR-102/103）。
+
+    先聚合 → 再过滤 → 后统计；返回 (filtered, groups) 供列表/展开区消费。
+    """
+    alerts = st.session_state.alerts
+    states = st.session_state.states
+    entries, groups, invalid = build_alert_groups(alerts)
+    severity_filter = render_filter()
+    filtered = apply_filter(entries, severity_filter)
+    summary = compute_summary(alerts, states, filtered)
+    render_stats(summary)
+
+    # 防御式提示（FR-112）：无效 duplicate_of 引用按普通告警展示并给出提示
+    if invalid:
+        st.caption(
+            "⚠️ 存在无效的 duplicate_of 引用（已按普通告警展示）："
+            + ", ".join(sorted(invalid))
+        )
+    return filtered, groups
+
+
+def render_alert_list(filtered: list, groups: dict) -> None:
     st.subheader("📋 告警列表")
     alerts = st.session_state.alerts
     if not alerts:
         st.warning("无告警数据。")
         return
     states = st.session_state.states
+    if not filtered:
+        st.caption("当前筛选条件下无展示条目。")
+        return
 
     items = []
-    for alert in alerts:
-        alert_id = alert["alert_id"]
+    for entry in filtered:
+        alert_id = _entry_alert_id(entry)
         state = states.get(alert_id, PENDING)
-        severity = alert["original_severity"]
+        severity = (
+            entry["master"]["original_severity"]
+            if "master" in entry
+            else entry["original_severity"]
+        )
         color = RISK_COLORS.get(severity, "#757575")
         state_label = STATUS_LABELS.get(state, state)
         line = (
-            f"**{alert['alert_name']}** · `{alert_id}` · "
-            f"来源 {alert['source_ip']} · "
+            f"**{_entry_label(entry)}** · "
+            f"来源 {entry['master']['source_ip'] if 'master' in entry else entry['source_ip']} · "
             f"风险 <span style='color:{color}'>{severity}</span> · "
             f"状态 **{state_label}**"
         )
@@ -122,6 +204,52 @@ def render_alert_list() -> None:
     )
     if selected is not None:
         st.session_state.current_alert_id = selected
+
+    # 聚合展开区（FR-109/110）：每个聚合条目下渲染展开/折叠按钮 + 组内明细
+    render_group_expanders(filtered, groups)
+
+
+def render_group_expanders(filtered: list, groups: dict) -> None:
+    """聚合条目展开/折叠（FR-109）+ 组内重复告警明细与「查看」入口（FR-110）。
+
+    展开态由 session_state.expanded_groups（set[str]）持久；「展开/折叠」按钮切换即增删该 set。
+    明细行不作为单选 options（契约 §4）；「查看」入口仅切换 current_alert_id，MUST NOT 调 transition。
+    """
+    states = st.session_state.states
+    for entry in filtered:
+        if "master" not in entry:
+            continue
+        master_id = entry["master"]["alert_id"]
+        group = groups[master_id]
+        expanded = master_id in st.session_state.expanded_groups
+
+        if expanded:
+            if st.button(
+                f"🔼 折叠 {master_id} 重复明细", key=f"collapse_{master_id}"
+            ):
+                st.session_state.expanded_groups.discard(master_id)
+                st.rerun()
+            for dup in group.duplicates:
+                dup_id = dup["alert_id"]
+                dup_state = states.get(dup_id, PENDING)
+                dup_sev = dup["original_severity"]
+                dup_color = RISK_COLORS.get(dup_sev, "#757575")
+                st.markdown(
+                    f"**{dup['alert_name']}** · `{dup_id}` · {dup['event_time']} · "
+                    f"来源 {dup['source_ip']} · "
+                    f"风险 <span style='color:{dup_color}'>{dup_sev}</span> · "
+                    f"状态 **{STATUS_LABELS.get(dup_state, dup_state)}**"
+                )
+                if st.button("查看", key=f"view_dup_{dup_id}"):
+                    st.session_state.current_alert_id = dup_id
+                    st.rerun()
+        else:
+            if st.button(
+                f"🔽 展开 {master_id} 重复明细（{len(group.duplicates)} 条）",
+                key=f"expand_{master_id}",
+            ):
+                st.session_state.expanded_groups.add(master_id)
+                st.rerun()
 
 
 def render_detail() -> None:
@@ -148,6 +276,50 @@ def render_detail() -> None:
         st.json(context)
     else:
         st.caption("（无上下文）")
+
+
+def render_export_buttons(alert_id: str, result: dict) -> None:
+    """导出入口（FR-104/105）：JSON + Markdown 两个下载按钮，零写盘（浏览器端下载）。"""
+    st.markdown("**📤 导出研判结果**")
+    col1, col2 = st.columns(2)
+    col1.download_button(
+        "导出 JSON",
+        data=build_export_json(result),
+        file_name="{}-triage.json".format(alert_id),
+        mime="application/json",
+        key="export_json_{}".format(alert_id),
+        use_container_width=True,
+    )
+    col2.download_button(
+        "导出 Markdown",
+        data=build_export_markdown(result),
+        file_name="{}-triage.md".format(alert_id),
+        mime="text/markdown",
+        key="export_md_{}".format(alert_id),
+        use_container_width=True,
+    )
+
+
+def render_history_panel() -> None:
+    """研判历史面板（FR-106/107）：只读快照列表，点击切换 current_alert_id，零状态迁移。"""
+    st.subheader("🕓 研判历史")
+    history = st.session_state.triage_history
+    if not history:
+        st.caption("本会话尚未完成研判——完成研判后记录将出现在这里。")
+        return
+    for entry in history:
+        confirmed = "✅ 已确认" if entry.get("confirmed") else "⏳ 待确认"
+        label = "{} · {} · {} · {} · {}".format(
+            entry["alert_id"],
+            entry["alert_name"],
+            DISPOSITION_LABELS.get(entry.get("disposition"), entry.get("disposition")),
+            entry.get("risk_level"),
+            confirmed,
+        )
+        if st.button(label, key="history_{}".format(entry["alert_id"])):
+            # FR-107：仅切换当前告警，MUST NOT 调 transition
+            st.session_state.current_alert_id = entry["alert_id"]
+            st.rerun()
 
 
 def render_triage_area() -> None:
@@ -204,6 +376,10 @@ def render_triage_area() -> None:
             if not result["recommendations"]:
                 st.caption("（无建议）")
 
+        # 导出入口（FR-104/105）：仅 review/confirmed 且有结果时渲染下载按钮
+        if state in (REVIEW, CONFIRMED):
+            render_export_buttons(alert_id, result)
+
     # 按钮区：研判 / 重试 / 确认
     analyzing = state == ANALYZING
     btn_col1, btn_col2 = st.columns([1, 1])
@@ -248,6 +424,13 @@ def do_triage(alert: dict) -> None:
         st.session_state.triage_results[alert_id] = result
         st.session_state.states[alert_id] = transition(ANALYZING, "triage_success")
         st.session_state.ai_error = None
+        # T114：研判成功钩子——追加历史快照（FR-106，H-1 追加式）
+        st.session_state.triage_history = record_history_entry(
+            st.session_state.triage_history,
+            alert,
+            result,
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        )
     except (AIError, AIValidationError) as exc:
         st.session_state.states[alert_id] = transition(ANALYZING, "triage_failed")
         st.session_state.ai_error = {"kind": exc.kind, "message": str(exc)}
@@ -264,6 +447,10 @@ def confirm_triage(alert_id: str) -> None:
         return
     st.session_state.states[alert_id] = transition(state, "confirm")
     st.session_state.ai_error = None
+    # T114：确认钩子——同步历史最新条目 confirmed=True（FR-106/H-2）
+    st.session_state.triage_history = set_history_confirmed(
+        st.session_state.triage_history, alert_id
+    )
 
 
 def main() -> None:
@@ -276,13 +463,20 @@ def main() -> None:
         st.stop()
 
     render_header()
+    filtered, groups = render_pipeline()
 
     left, right = st.columns([1, 1.4])
     with left:
-        render_alert_list()
+        render_alert_list(filtered, groups)
         render_detail()
     with right:
         render_triage_area()
+        render_history_panel()
+
+    # 页脚：样本基线说明（FR-103）
+    st.caption(
+        "📊 统计口径：告警总数为过滤后列表条目数（聚合条目计 1）；当前样本基线为原始 30 条告警。"
+    )
 
 
 if __name__ == "__main__":

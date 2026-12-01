@@ -76,13 +76,13 @@ description: "Task list for AlertCopilot 002 P1 增强 + 重复告警聚合压�
 
 ### Implementation
 
-- [ ] T108 [app] `app.py` 新增会话键初始化：`severity_filter="all"` / `expanded_groups=set()` / `triage_history=[]`（data-model §4）
-- [ ] T109 [app] `app.py` 渲染管线：`build_alert_groups → apply_filter → compute_summary` 顺序接线；顶部统计三数字（st.metric：总数/高风险/待研判）+ 页脚「样本基线 30 条」说明（FR-102/103）
-- [ ] T110 [app] `app.py` 列表区：过滤后展示条目标识作 st.radio options；聚合条目显示「主告警名 · master_id · +N 重复」（FR-108）；点击选中主告警（复用 001 单选）
-- [ ] T111 [app] `app.py` 聚合展开：聚合条目「展开/折叠」按钮切换 `expanded_groups`（FR-109 rerun 持久）；展开渲染组内重复告警明细（alert_id/名称/时间/来源 IP/风险/状态）+ 每条「查看」入口切 `current_alert_id`（FR-110）；明细行不作单选 options（契约 §4）
-- [ ] T112 [app] `app.py` 导出入口：`states[id] ∈ {review, confirmed}` 且有 `triage_results[id]` 时渲染 `st.download_button`×2（JSON/MD，文件名 `{alert_id}-triage.json|md`）；否则不渲染（FR-104/105）
-- [ ] T113 [app] `app.py` 历史面板：只读列表渲染（告警 ID/名称/定性/风险/确认状态摘要列）；点击条目 `current_alert_id = entry.alert_id`，MUST NOT 调 transition（FR-106/107）；空历史显示空状态提示
-- [ ] T114 [app] `app.py` 状态钩子：`triage_success` 后 `record_history_entry` 写回 session_state；`confirm` 成功后 `set_history_confirmed` 写回（data-model §3 挂既有迁移）
+- [x] T108 [app] `app.py` 新增会话键初始化：`severity_filter="all"` / `expanded_groups=set()` / `triage_history=[]`（data-model §4）
+- [x] T109 [app] `app.py` 渲染管线：`build_alert_groups → apply_filter → compute_summary` 顺序接线；顶部统计三数字（st.metric：总数/高风险/待研判）+ 页脚「样本基线 30 条」说明（FR-102/103）
+- [x] T110 [app] `app.py` 列表区：过滤后展示条目标识作 st.radio options；聚合条目显示「主告警名 · master_id · +N 重复」（FR-108）；点击选中主告警（复用 001 单选）
+- [x] T111 [app] `app.py` 聚合展开：聚合条目「展开/折叠」按钮切换 `expanded_groups`（FR-109 rerun 持久）；展开渲染组内重复告警明细（alert_id/名称/时间/来源 IP/风险/状态）+ 每条「查看」入口切 `current_alert_id`（FR-110）；明细行不作单选 options（契约 §4）
+- [x] T112 [app] `app.py` 导出入口：`states[id] ∈ {review, confirmed}` 且有 `triage_results[id]` 时渲染 `st.download_button`×2（JSON/MD，文件名 `{alert_id}-triage.json|md`）；否则不渲染（FR-104/105）
+- [x] T113 [app] `app.py` 历史面板：只读列表渲染（告警 ID/名称/定性/风险/确认状态摘要列）；点击条目 `current_alert_id = entry.alert_id`，MUST NOT 调 transition（FR-106/107）；空历史显示空状态提示
+- [x] T114 [app] `app.py` 状态钩子：`triage_success` 后 `record_history_entry` 写回 session_state；`confirm` 成功后 `set_history_confirmed` 写回（data-model §3 挂既有迁移）
 
 **Checkpoint**: 五个能力全部可见可交互——手动过 VS-101~VS-105 ✅
 
