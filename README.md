@@ -102,7 +102,7 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-tests/                        # pytest 用例（41 个）
+tests/                        # pytest 用例（42 个）
 specs/001-soc-alert-triage/   # Spec Kit 文档（spec/plan/tasks/contracts/quickstart）
 ```
 
@@ -114,6 +114,10 @@ specs/001-soc-alert-triage/   # Spec Kit 文档（spec/plan/tasks/contracts/quic
   人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约）与最终验收。
 - **实际投入时间**：约 4 小时（文档阶段 + 实现阶段）。
 - **未完成项**：
-  1. 真实模型接入未验证（无 API Key）；`real` 模式接口已就绪，配置密钥后即可使用。
-  2. 浏览器端 e2e 验证（VS-05 场景 3 非法返回注入）未自动化，需手动演示。
-  3. 部署/多用户场景未涉及（MVP 为本地单机演示）。
+  1. 浏览器端 e2e 验证（VS-05 场景 3 非法返回注入）未自动化，需手动演示；正常链路已通过 playwright 全流程验证。
+  2. 部署/多用户场景未涉及（MVP 为本地单机演示）。
+- **真实模型接入**（2026-12-01 已验证）：配置 `.env` 中 `AI_PROVIDER=real` + `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`
+  即可切换真实研判（OpenAI 兼容 `/chat/completions`，`response_format=json_object`）。
+  已实测 ssh_bruteforce → suspicious/HIGH·MEDIUM、normal_login → benign_likely/LOW、
+  anomalous_login/port_scan → suspicious/MEDIUM，证据/缺口/建议分区丰富；
+  配置缺失/网络失败/返回非法时界面分类提示（FR-008），无密钥时自动回落 mock 并标注「模拟研判」。
