@@ -34,7 +34,22 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 42 个用例，覆盖数据/状态机/校验器/差异化 |
+| 测试 | pytest | 80 个用例（42 基线 + 002 新增 38），覆盖数据/状态机/校验器/聚合/导出/历史 |
+
+## 002 增强能力（筛选 / 统计 / 导出 / 历史 / 聚合）
+
+在 001 核心闭环之上，002 增量交付展示层增强（不改状态机、不改数据、零新增依赖）：
+
+| 能力 | 说明 |
+|---|---|
+| **风险等级筛选** | 列表顶部按 全部/HIGH/MEDIUM/LOW 过滤；过滤不改变告警数据与状态 |
+| **顶部统计概览** | 告警总数 / 高风险 / 待研判三数字，随筛选与研判/确认实时联动；口径 = 过滤后列表条目数（聚合条目计 1），页脚说明原始 30 条基线 |
+| **导出 JSON / Markdown** | review / confirmed 状态告警可下载 `{alert_id}-triage.json|md`（浏览器端生成，零写盘），内容与界面同字段同值 |
+| **会话内研判历史** | 研判成功自动追加快照（ID/名称/定性/风险/确认状态）；点击条目回跳详情，零状态迁移 |
+| **重复告警聚合** | 6 条 duplicate 折叠到主告警之下（ALT-001←1 / 002←2 / 003←2 / 005←1），列表 24 展示条目 = 20 普通 + 4 聚合；展开可见组内明细并可单独研判；展开态 rerun 持久 |
+
+> 统计口径说明：6 条 duplicate（MEDIUM 4 + LOW 2）折叠后不再按自身 severity 单独占位，
+> 因此过滤数字为聚合后口径——HIGH→3 / MEDIUM→13 / LOW→8（原始 30 条分布 17/10 仅存在于未聚合基线）。
 
 ## 运行模式
 
@@ -85,12 +100,12 @@ streamlit run alertcopilot/app.py
 
 ```bash
 python -m pytest -q
-# 42 passed
+# 80 passed
 ```
 
 ### 浏览器端 e2e（playwright，可选）
 
-覆盖 VS-02/03/04 真实模型链路（8 项断言：真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步）。
+覆盖 VS-02/03/04 真实模型链路 + 002 界面回归（12 项断言：真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 / 筛选器选项 ≥4）。
 
 前置：应用运行中且 `AI_PROVIDER=real`、`.env` 已配置真实模型密钥、本机已装 playwright 运行环境。
 
@@ -98,7 +113,7 @@ python -m pytest -q
 NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
 PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
 node scripts/e2e/triage_e2e.cjs
-# 8/8 全绿（SUMMARY 全 ✓）
+# 12/12 全绿（SUMMARY 全 ✓）
 ```
 
 端口与浏览器路径可通过环境变量 `APP_URL` / `CHROME_EXEC` 覆盖，详见脚本头部注释。
@@ -107,19 +122,23 @@ node scripts/e2e/triage_e2e.cjs
 
 ```
 alertcopilot/
-├── app.py                    # Streamlit 主应用（列表/详情/研判/确认）
+├── app.py                    # Streamlit 主应用（筛选/列表/详情/研判/确认/导出/历史）
 ├── services/
 │   ├── alert_service.py      # 数据加载校验 + 五态状态机
 │   ├── ai_provider.py        # AIProvider 抽象 + RealProvider + MockProvider + 校验器
-│   └── ai_service.py         # Prompt 组装 + run_triage 编排
+│   ├── ai_service.py         # Prompt 组装 + run_triage 编排
+│   ├── grouping.py           # 聚合/过滤/统计纯函数（build_alert_groups/apply_filter/compute_summary）
+│   ├── exports.py            # 导出纯函数（build_export_json / build_export_markdown，零写盘）
+│   └── history.py            # 研判历史快照纯函数（record_history_entry / set_history_confirmed）
 ├── prompts/
 │   └── triage_prompt.txt     # 研判 System Prompt（PRD 5.5 模板）
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（8 项断言）
-tests/                        # pytest 用例（42 个：conftest / test_alert_service / test_ai_provider）
-specs/001-soc-alert-triage/   # Spec Kit 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（12 项断言）
+tests/                        # pytest 用例（80 个：基线 42 + 002 新增 38）
+specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
+specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 ```
 
@@ -138,6 +157,10 @@ docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 | `specs/001-soc-alert-triage/tasks.md` | 22 个实现任务 + 完成状态追溯表 | 项目管理 |
 | `specs/001-soc-alert-triage/quickstart.md` | VS-01~VS-07 端到端验证场景与验证记录 | 验收/演示 |
 | `specs/001-soc-alert-triage/checklists/requirements.md` | 规格质量自检清单 | 需求/评审 |
+| `specs/002-enhancements/spec.md` | 002 功能规格：5 能力（筛选/统计/导出/历史/聚合）+ 12 新 FR + 6 SC | 需求/评审 |
+| `specs/002-enhancements/plan.md` | 002 技术方案：纯函数分层 + 展示级聚合 + 零新增依赖 + 宪法修订 | 开发/架构 |
+| `specs/002-enhancements/tasks.md` | 002 任务清单：5 Phase / 20 任务 + 完成状态追溯表 | 项目管理 |
+| `specs/002-enhancements/quickstart.md` | VS-101~VS-106 端到端验证场景与验证记录 | 验收/演示 |
 | `docs/AlertCopilot_PRD.docx` | PRD 原始需求输入 | 需求 |
 
 另见 `docs/AlertCopilot_PRD.docx`（PRD 原始需求输入）。
@@ -147,10 +170,10 @@ docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 - **开发模式**：GitHub Spec Kit（specify → plan → tasks → implement 四阶段，每阶段一次提交）。
 - **AI 编程工具使用记录**：本项目由 WorkBuddy（CodeBuddy）智能体在人类监督下实现——
   规划（spec/plan/tasks）与代码实现（services / app / tests）均由 AI 辅助完成，
-  人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约）与最终验收。
-- **实际投入时间**：约 4 小时（文档阶段 + 实现阶段）。
+  人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约 / 002 范围）与最终验收。
+- **实际投入时间**：约 4 小时（001 文档 + 实现）；002 增量（筛选/统计/导出/历史/聚合）约 2 小时。
 - **未完成项**：
-  1. 浏览器端 e2e：正常链路（VS-02/03/04）已用 playwright 全流程自动化验证（8/8 全绿）；VS-05 场景 3「非法返回注入」的浏览器端自动化未做，需手动演示（单测已覆盖）。
+  1. 浏览器端 e2e：正常链路（VS-02/03/04）已用 playwright 全流程自动化验证（12/12 全绿）；VS-05 场景 3「非法返回注入」与 002 聚合展开链路的浏览器端自动化未做，需手动演示（单测 + AppTest 已覆盖）。
   2. 部署/多用户场景未涉及（MVP 为本地单机演示）。
 - **真实模型接入**（2026-12-01 已验证）：配置 `.env` 中 `AI_PROVIDER=real` + `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`
   即可切换真实研判（OpenAI 兼容 `/chat/completions`，`response_format=json_object`）。

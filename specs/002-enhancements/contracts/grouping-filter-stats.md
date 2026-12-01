@@ -13,9 +13,13 @@ compute_summary(alerts, states, entries) ──▶ {total, high, pending}
 
 **必须先聚合、后过滤、再统计**；任何改变该顺序的实现都违反本契约。
 
-## 1. build_alert_groups(alerts) -> list[AlertGroup]
+## 1. build_alert_groups(alerts) -> (entries, groups, invalid_duplicate_refs)
 
-输入：全部告警列表。输出：聚合条目列表（普通告警 + 聚合组，均为「1 个展示条目」）。
+输入：全部告警列表。
+输出三元组：
+- `entries`：聚合条目列表（普通告警 dict + 聚合组 `{"master": ..., "duplicate_count": N}`，均为「1 个展示条目」）；
+- `groups`：`dict[master_id -> AlertGroup]`，供展开渲染组内重复告警明细；
+- `invalid_duplicate_refs`：`duplicate_of` 无效的 alert_id 列表（FR-112 防御式标记）。
 
 | 输入情形 | 行为 |
 |---|---|

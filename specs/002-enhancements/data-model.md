@@ -20,7 +20,9 @@
 - G-4：无 `duplicate_of` 或引用无效（指向不存在的 alert_id / 指向 duplicate 自身）的
   告警按普通告警展示（防御式，FR-112）。
 
-**派生函数**：`build_alert_groups(alerts) -> list[AlertGroup]`（纯函数，可单测）。
+**派生函数**：`build_alert_groups(alerts) -> (entries, groups, invalid_duplicate_refs)`（纯函数，可单测）；
+`entries` 为展示条目列表（普通告警 + 聚合组条目），`groups` 为 `master_id -> AlertGroup` 映射，
+`invalid_duplicate_refs` 为无效引用 alert_id 列表（见 contracts/grouping-filter-stats.md §1）。
 
 ### 1.2 TriageHistoryEntry（历史条目）— 会话实体（session_state）
 
@@ -49,7 +51,8 @@
 | StatSummary | dict | 实时计算：`total`（过滤后条目数，聚合计 1）、`high`（过滤后 HIGH 数）、`pending`（过滤后 states=pending 数） |
 
 **不变量**：
-- S-1：`StatSummary` 每次渲染由 `compute_summary(alerts, states, severity_filter, groups)` 实时派生，无缓存。
+- S-1：`StatSummary` 每次渲染由 `compute_summary(alerts, states, entries)` 实时派生，无缓存
+  （`entries` 为**过滤后**展示条目，与 contracts/grouping-filter-stats.md §3 一致）。
 - S-2：`total` = 过滤后列表条目数 = 普通告警通过数 + 聚合条目通过数（FR-103）。
 - S-3：`high` = 过滤后条目中 original_severity=HIGH 的数量（含聚合条目按其主告警判定）。
 - S-4：`pending` = 过滤后条目中 states=「pending」的数量。
