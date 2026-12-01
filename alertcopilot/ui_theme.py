@@ -22,6 +22,14 @@ RISK_COLORS = {
     "UNKNOWN": "#7C8A9C",
 }
 
+# 语义色一律走 CSS 变量：内联 hex 在浅色主题下会失去对比度
+RISK_VARS = {
+    "HIGH": "var(--high)",
+    "MEDIUM": "var(--med)",
+    "LOW": "var(--low)",
+    "UNKNOWN": "var(--unk)",
+}
+
 _TOKENS = """
 :root{
   --ac:#3E8BFF; --ac-soft:rgba(62,139,255,.13); --ac-line:rgba(62,139,255,.42);
@@ -38,6 +46,23 @@ _TOKENS = """
   --sans:"Inter","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --ease:cubic-bezier(.22,.61,.36,1);
+}
+"""
+
+# ── 浅色主题：只换令牌，组件样式全部复用 ──
+_LIGHT = """
+:root{
+  --bg:#F5F7FB; --bg-elev:#FFFFFF; --sunken:#EFF3F8;
+  --surface:#FFFFFF; --surface-2:#F4F7FB; --hover:rgba(15,27,45,.045);
+  --line:#DDE4EE; --line-soft:#EAEFF6; --line-strong:#C6D0DE;
+  --text:#0F1B2D; --text-2:#4E5B70; --text-3:#6A7888;
+  --high:#C62828; --high-soft:rgba(198,40,40,.07);
+  --med:#B45309; --med-soft:rgba(180,83,9,.08);
+  --low:#0B7A4B; --low-soft:rgba(11,122,75,.07);
+  --unk:#5B6877; --unk-soft:rgba(91,104,119,.09);
+  --tech:#5B3DC8; --tech-soft:rgba(91,61,200,.07); --tech-line:rgba(91,61,200,.24);
+  --ac:#2563EB; --ac-soft:rgba(37,99,235,.07); --ac-line:rgba(37,99,235,.28);
+  --ok:#0B7A4B; --warn:#B45309; --danger:#C62828;
 }
 """
 
@@ -79,12 +104,20 @@ code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);color:v
 [data-testid="stHorizontalBlock"]{gap:.9rem;}
 
 /* ── 指标：压成统计条 ── */
-[data-testid="stMetric"]{background:var(--surface);border:1px solid var(--line);
-  border-radius:8px;padding:9px 11px;min-height:0;}
-[data-testid="stMetricLabel"] p{font-size:10.5px !important;letter-spacing:.06em;
+[data-testid="stMetric"]{background:transparent;border:0;border-left:1px solid var(--line);
+  border-radius:0;padding:1px 0 1px 18px;min-height:0;}
+[data-testid="stMetricLabel"] p{font-size:10px !important;letter-spacing:.06em;
   text-transform:uppercase;color:var(--text-3) !important;font-weight:500;}
-[data-testid="stMetricValue"]{font-family:var(--mono);font-size:19px !important;
-  font-weight:600;color:var(--text);line-height:1.25;}
+[data-testid="stMetricValue"]{font-family:var(--mono);font-size:18px !important;
+  font-weight:600;color:var(--text);line-height:1.35;}
+/* 工具栏卡片：筛选与统计共享一个边框，两者之间的空白变成卡内留白而非两块浮空 */
+.st-key-toolbar{background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  padding:9px 16px !important;}
+.st-key-toolbar [data-testid="stVerticalBlock"]{gap:.35rem;}
+.st-key-toolbar [data-testid="stHorizontalBlock"]{align-items:center;}
+/* 主题按钮是图标按钮：收窄内边距，窄屏下 emoji 才不会被省略号吃掉 */
+.st-key-theme_toggle button{padding-left:4px !important;padding-right:4px !important;
+  min-width:32px;justify-content:center;}
 
 /* ── 按钮 ── */
 [data-testid="stButton"]>button,[data-testid="stDownloadButton"]>button{
@@ -93,9 +126,16 @@ code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);color:v
   transition:color .15s var(--ease),border-color .15s var(--ease),background .15s var(--ease);
   box-shadow:none;line-height:1.4;
 }
-/* 聚合展开/折叠、组内「查看」等次级动作：弱化成幽灵按钮，不与研判 CTA 抢注意力 */
-[data-testid="stButton"]>button{
-  background:transparent;border-color:var(--line);color:var(--text-3);
+/* 聚合展开/折叠、组内「查看」等次级动作：弱化成幽灵按钮，不与研判 CTA 抢注意力。
+   ⚠️ 必须 !important：Streamlit 的 emotion 类在运行时注入，优先级压过普通选择器，
+   否则浅色主题下按钮仍沿用深色底（实测 rgb(14,18,27)）。 */
+[data-testid="stBaseButton-secondary"]{
+  background:transparent !important;border:1px solid var(--line) !important;
+  color:var(--text-2) !important;
+}
+[data-testid="stBaseButton-secondary"]:hover{
+  background:var(--surface-2) !important;border-color:var(--line-strong) !important;
+  color:var(--text) !important;
 }
 [data-testid="stButton"]>button:hover,[data-testid="stDownloadButton"]>button:hover{
   color:var(--text);border-color:var(--line-strong);background:var(--surface-2);
@@ -230,8 +270,9 @@ _QUEUE_META = """
 """
 
 _HEADER = """
-.ac-head{display:flex;align-items:center;gap:12px;padding:12px 0 13px;
-  border-bottom:1px solid var(--line);margin-bottom:2px;}
+.ac-head{padding:12px 0 13px;border-bottom:1px solid var(--line);margin-bottom:14px;}
+.ac-head .row{display:flex;align-items:center;gap:12px;}
+.ac-head .disc{margin-top:9px;font-size:11.5px;line-height:1.6;color:var(--text-3);}
 .ac-head .brand{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;
   background:linear-gradient(145deg,var(--ac),#7C4DFF);box-shadow:0 4px 14px -6px var(--ac);flex:none;}
 .ac-head .brand svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:1.9;
@@ -301,7 +342,8 @@ _CARDS = """
 
 /* ── 三段区块：自适应网格（>900 三列，中等两列，窄屏单列） ── */
 .ac-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));
-  gap:10px;align-items:start;}
+  gap:10px;align-items:stretch;}
+.ac-blocks>.ac-block{min-width:0;height:100%;overflow-wrap:anywhere;}
 
 /* ── 聚合组展开态：缩进明细表（左竖线表明归属） ── */
 [class*="st-key-group_detail_"]{
@@ -340,6 +382,17 @@ _CARDS = """
 [data-testid="stJson"] *{font-family:var(--mono) !important;font-size:11.5px !important;
   line-height:1.55 !important;}
 
+
+/* ── 风险 / 定性语义色（随主题切换） ── */
+.sev-tag{font-family:var(--mono);font-size:11px;font-weight:600;}
+.sev-tag.s-HIGH{color:var(--high);}
+.sev-tag.s-MEDIUM{color:var(--med);}
+.sev-tag.s-LOW{color:var(--low);}
+.sev-tag.s-UNKNOWN{color:var(--unk);}
+.tone-warn{color:var(--warn);}
+.tone-ok{color:var(--ok);}
+.tone-unk{color:var(--unk);}
+
 /* ── 空状态 ── */
 .ac-empty{display:flex;align-items:center;gap:12px;padding:18px 16px;
   border:1px dashed var(--line-strong);border-radius:10px;
@@ -357,9 +410,13 @@ def _style(css: str) -> None:
     st.markdown("<style>{}</style>".format(css), unsafe_allow_html=True)
 
 
-def inject_theme() -> None:
-    """注入基础主题（每次 rerun 调用一次，位于页面最前）。"""
-    _style(_TOKENS + _BASE + _RADIO + _QUEUE_META + _HEADER + _CARDS)
+def inject_theme(theme: str = "dark") -> None:
+    """注入基础主题（每次 rerun 调用一次，位于页面最前）。
+
+    theme="light" 时在令牌层覆盖为浅色：组件样式全部走 var()，无需第二套规则。
+    """
+    tokens = _TOKENS + (_LIGHT if theme == "light" else "")
+    _style(tokens + _BASE + _RADIO + _QUEUE_META + _HEADER + _CARDS)
 
 
 def queue_row_css(severities: list[str]) -> None:
@@ -370,7 +427,7 @@ def queue_row_css(severities: list[str]) -> None:
     """
     rules = []
     for index, severity in enumerate(severities, start=1):
-        color = RISK_COLORS.get(severity, RISK_COLORS["UNKNOWN"])
+        color = RISK_VARS.get(severity, RISK_VARS["UNKNOWN"])
         rules.append(
             '[data-testid="stRadioGroup"][aria-orientation="vertical"]>div:nth-child({i})'
             ' label[data-testid="stRadioOption"]::before{{background:{c};}}'.format(i=index, c=color)
@@ -385,13 +442,16 @@ def header_html(mode: str) -> str:
     tone = "warn" if mode == "mock" else "ok"
     return """
 <div class="ac-head">
-  <div class="brand"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 3.2v5.3c0 4.4-3.1 8.3-7.5 9.8-4.4-1.5-7.5-5.4-7.5-9.8V6.2L12 3z"/>
-  <path d="M9.2 12.2l2 2 3.6-4"/></svg></div>
-  <div class="tt"><b>AlertCopilot</b><span>AI 安全告警智能研判 · 面向 SOC 分析师，AI 辅助研判，人保留最终决策</span></div>
-  <div class="meta">
-    <span class="ac-pill {tone}">{label}</span>
-    <span class="ac-pill warn">模拟数据</span>
+  <div class="row">
+    <div class="brand"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 3.2v5.3c0 4.4-3.1 8.3-7.5 9.8-4.4-1.5-7.5-5.4-7.5-9.8V6.2L12 3z"/>
+    <path d="M9.2 12.2l2 2 3.6-4"/></svg></div>
+    <div class="tt"><b>AlertCopilot</b><span>AI 安全告警智能研判 · 面向 SOC 分析师，AI 辅助研判，人保留最终决策</span></div>
+    <div class="meta">
+      <span class="ac-pill {tone}">{label}</span>
+      <span class="ac-pill warn">模拟数据</span>
+    </div>
   </div>
+  <div class="disc">⚠️ 当前展示为模拟数据（scripts/generate_alerts.py 生成），仅用于演示与验证，不代表真实环境告警分布或准确率。</div>
 </div>""".format(tone=tone, label=label)
 
 
@@ -402,12 +462,12 @@ def verdict_html(disposition_label: str, disposition_tone: str, risk: str,
 
     三格等分（grid），不再用 flex + 一个 flex:1 的格子——后者会让前两格塌到 45px。
     """
-    color = RISK_COLORS.get(risk, RISK_COLORS["UNKNOWN"])
+    color = RISK_VARS.get(risk, RISK_VARS["UNKNOWN"])
     mode_label = "模拟研判" if mode == "mock" else "真实模型研判"
     return """
 <div class="ac-verdict" style="--sev:{color}">
   <div class="top">
-    <div class="cell"><div class="l">行为定性</div><div class="v" style="color:{tone}">{disp}</div></div>
+    <div class="cell"><div class="l">行为定性</div><div class="v tone-{tone}">{disp}</div></div>
     <div class="cell"><div class="l">风险等级</div><div class="v mono">{risk}</div></div>
     <div class="cell"><div class="l">攻击类型</div>
       <div class="v" style="font-size:15px;font-weight:600">{attack}</div></div>

@@ -52,8 +52,11 @@ streamlit run alertcopilot/app.py
 - **研判结论卡**：定性 / 风险 / 攻击类型三格等分 + 风险色左边；证据 / 信息缺口 / 处置建议
   合成自适应网格（宽屏三列、窄屏堆叠），不是三个等高色块。
 - **操作条常驻**在结果之上，研判完不必滚到页尾才能确认；按钮组限宽 560，避免整行大按钮。
+- **明暗主题可运行时切换**：工具栏右侧按钮切换，会话级生效（刷新回落深色）。
+  实现方式是同一套组件样式 + 两套 CSS 变量（`_TOKENS` / `_LIGHT`），风险色统一走
+  `var(--high/--med/--low)` 而非内联 hex，否则浅色底上会失去对比度。
 - 主题令牌与组件样式集中在 `alertcopilot/ui_theme.py`（零新增依赖，只注入 `<style>`）；
-  Streamlit 原生控件底色由 `.streamlit/config.toml` 的 `[theme]` 指定。
+  Streamlit 原生控件底色由 `.streamlit/config.toml` 的 `[theme]` 指定（深色为默认）。
 - 已验证 760 / 860 / 1024 / 1240 / 1500 五档宽度无文本裁剪、无横向溢出。
 
 > 设计原型（离线可交互 HTML，含设计规范）在 `design/`：`design/alertcopilot-console.html`。

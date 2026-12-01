@@ -254,3 +254,28 @@
 - 操作按钮组 / 导出 / 反馈统一限宽 560
 
 **验收**：760/860/1024/1240/1500 五档全元素扫描 0 裁剪、0 横向溢出；281 pytest 全绿。
+
+### 细节修订（2026-12-01 第四版）：顶栏、块高与明暗主题
+
+**1. 声明文字压线**：合规声明原本是头部下边框之后的独立 caption，几乎贴着线。
+→ 声明并入头部 HTML 块（`border-bottom` 之前），线在文字之下，不再有"字压线"。
+
+**2. 三个统计框丑**：筛选器 43px 高、统计卡 72px 高，中间还空 244px——两个体量悬殊的组
+各占一列，读作两块浮空物。
+→ 合并为**一张工具栏卡片**：`st.container(key="toolbar")` 内分「筛选 / 统计 / 主题」三列；
+统计从厚卡片改为**读数条**（无底色、左侧竖线分隔、值 18px 等宽）。空段变成卡内留白。
+
+**3. 三块卡片长短不一**：实测网格列宽本就相等（393/393/393），问题是 `align-items:start`
+导致高度 416/281/379。
+→ `align-items:stretch` 等高；`.ac-block` 加 `min-width:0` 防止长 token 撑开轨道。
+
+**4. 明暗主题切换**：Streamlit 无运行时主题 API，用「同一套组件样式 + 两套 CSS 变量」实现：
+`inject_theme(theme)` 在 `_TOKENS` 之后追加 `_LIGHT` 覆盖 `:root`。会话级，刷新回落深色。
+
+> ⚠️ 踩坑：风险色原本是内联 `style="color:#FFB224"`，浅色白底上几乎不可读。
+> 全部改为 CSS 类 / 变量（`.sev-tag.s-HIGH{color:var(--high)}`、`--sev:var(--high)`），
+> 才能随主题一起切换。
+
+> ⚠️ 踩坑：次级按钮背景被 Streamlit 运行时注入的 emotion 类压过（浅色下仍是深色底
+> `rgb(14,18,27)`），必须用 `[data-testid="stBaseButton-secondary"]{background:... !important}`
+> 精确覆盖；不要用 `[data-testid="stButton"]>button`，它会把 primary 按钮也打平。

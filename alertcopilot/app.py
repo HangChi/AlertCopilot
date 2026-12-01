@@ -58,9 +58,9 @@ RISK_COLORS = ui_theme.RISK_COLORS
 
 # 行为定性 → 展示色（与风险色分离：定性用「语义色」，风险用「等级色」）
 DISPOSITION_TONES = {
-    "suspicious": "#FFB224",
-    "benign_likely": "#2FCB8D",
-    "insufficient_evidence": "#7C8A9C",
+    "suspicious": "warn",
+    "benign_likely": "ok",
+    "insufficient_evidence": "unk",
 }
 
 # ATT&CK 映射置信度展示名（003 / R-304：模型自评，独立于 risk_level）
@@ -140,6 +140,9 @@ def init_session_state() -> None:
         st.session_state.feedback_records = []
     if "optimized_prompt" not in st.session_state:
         st.session_state.optimized_prompt = None
+    # 界面主题（深/浅），仅会话级
+    if "theme" not in st.session_state:
+        st.session_state.theme = "dark"
 
 
 def current_alert() -> dict | None:
@@ -154,14 +157,23 @@ def current_alert() -> dict | None:
 
 def render_header() -> None:
     """顶部品牌条（替代 st.title：一屏之内把「产品/模式/数据声明」压到一行）。"""
+    # 头部块内含数据来源声明（FR-010）：同一块内排版，避免声明文字紧贴头部下边框
     st.markdown(
         ui_theme.header_html(st.session_state.provider_mode), unsafe_allow_html=True
     )
-    # 数据来源声明（FR-010）：保留完整措辞，不因压缩头部而省略
-    st.caption(
-        "⚠️ 当前展示为**模拟数据**（scripts/generate_alerts.py 生成），仅用于演示与验证，"
-        "不代表真实环境告警分布或准确率。"
-    )
+
+
+def _render_theme_toggle() -> None:
+    """明暗主题切换（会话级）。图标表示「切换后的目标」，hover 有文字说明。"""
+    dark = st.session_state.get("theme", "dark") == "dark"
+    if st.button(
+        "🌙" if dark else "☀️",
+        key="theme_toggle",
+        help="切换到浅色主题" if dark else "切换到深色主题",
+        use_container_width=True,
+    ):
+        st.session_state.theme = "light" if dark else "dark"
+        st.rerun()
 
 
 def render_stats(summary: dict) -> None:
@@ -222,16 +234,22 @@ def render_pipeline() -> tuple[list, dict, dict]:
     smart_groups, coverage = _cached_smart_groups(tuple(alerts))
     entries = merge_smart_groups(entries, list(smart_groups))
 
-    # 列先建好、按序填充：筛选要先渲染才能拿到值，统计随后填右侧列
-    col_filter, col_stats = st.columns([1, 1.45], gap="medium")
-    with col_filter:
-        severity_filter = render_filter()
+    # 工具栏：筛选 / 统计 / 主题切换共用一张卡片。
+    # 三者宽度差异大（筛选窄、统计宽），独立成块会留下大段空隙；同一边框内则读作留白。
+    with st.container(key="toolbar"):
+        col_filter, col_stats, col_theme = st.columns(
+            [1, 1.35, 0.15], gap="medium", vertical_alignment="center"
+        )
+        with col_filter:
+            severity_filter = render_filter()
 
-    filtered = apply_filter(entries, severity_filter)
-    summary = compute_summary(alerts, states, filtered)
+        filtered = apply_filter(entries, severity_filter)
+        summary = compute_summary(alerts, states, filtered)
 
-    with col_stats:
-        render_stats(summary)
+        with col_stats:
+            render_stats(summary)
+        with col_theme:
+            _render_theme_toggle()
 
     # 防御式提示（FR-112）：无效 duplicate_of 引用按普通告警展示并给出提示
     if invalid:
@@ -264,7 +282,6 @@ def render_alert_list(filtered: list, groups: dict) -> None:
             if "master" in entry
             else entry["original_severity"]
         )
-        color = RISK_COLORS.get(severity, "#7C8A9C")
         state_label = STATUS_LABELS.get(state, state)
         # radio option：稳定纯文本 label（不依赖动态 states、无富文本）。
         # ⚠️ 2026-12-01 实测：format_func 若返回「含状态文本 + **/span 富文本」的动态 label，
@@ -276,9 +293,9 @@ def render_alert_list(filtered: list, groups: dict) -> None:
         # 紧凑元数据行：IP · 等级 · 状态。等级文字本身即风险语义（红/橙/绿为其强化），
         # 不再重复写「风险」二字——1280 宽度下多这两个字会把「状态」挤出列外。
         status_rows.append(
-            "{} · <span style='color:{}'>{}</span> · 状态 **{}**".format(
+            "{} · <span class='sev-tag s-{}'>{}</span> · 状态 **{}**".format(
                 entry["master"]["source_ip"] if "master" in entry else entry["source_ip"],
-                color,
+                severity,
                 severity,
                 state_label,
             )
@@ -366,14 +383,13 @@ def _render_detail_row(
     """
     dup_state = states.get(alert["alert_id"], PENDING)
     severity = alert["original_severity"]
-    color = RISK_COLORS.get(severity, "#7C8A9C")
     text = (
         "<div class='ac-grow'>"
         "{prefix}<span class='nm'>{name}</span>"
         "<span class='id'>{aid}</span>"
         "<span class='ip'>{ip}</span>"
         "<span class='tm'>{tm}</span>"
-        "<span class='sev' style='color:{color}'>{sev}</span>"
+        "<span class='sev-tag s-{sev}'>{sev}</span>"
         "<span class='st'>{state}</span>"
         "</div>"
     ).format(
@@ -382,7 +398,6 @@ def _render_detail_row(
         aid=html.escape(alert["alert_id"]),
         ip=html.escape(alert["source_ip"]),
         tm=html.escape(str(alert["event_time"])[11:]),
-        color=color,
         sev=html.escape(severity),
         state=html.escape(STATUS_LABELS.get(dup_state, dup_state)),
     )
@@ -931,7 +946,7 @@ def render_triage_area() -> None:
         st.markdown(
             ui_theme.verdict_html(
                 disposition_label=DISPOSITION_LABELS.get(disposition, disposition),
-                disposition_tone=DISPOSITION_TONES.get(disposition, "#7C8A9C"),
+                disposition_tone=DISPOSITION_TONES.get(disposition, "unk"),
                 risk=result["risk_level"],
                 attack_type=result["attack_type"],
                 summary=result["summary"],
@@ -1023,14 +1038,15 @@ def main() -> None:
         layout="wide",
         initial_sidebar_state="collapsed",
     )
-    # 主题先注入：样式块需早于组件出现，避免首帧闪白
-    ui_theme.inject_theme()
     try:
         init_session_state()
     except AlertDataError as exc:
         st.error("⚠️ 数据文件缺失或损坏，无法启动：{}".format(exc))
         st.caption("请运行 `python3 scripts/generate_alerts.py` 重新生成数据后刷新页面。")
         st.stop()
+
+    # 主题需在组件之前注入；会话键就绪后才知道当前是深色还是浅色
+    ui_theme.inject_theme(st.session_state.theme)
 
     render_header()
 
