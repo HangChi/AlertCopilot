@@ -97,6 +97,7 @@ description: "Task list for AlertCopilot 002 P1 增强 + 重复告警聚合压�
 ### Implementation
 
 - [x] T115 [e2e] 修改 `scripts/e2e/triage_e2e.cjs`：追加断言——顶部统计三数字可见（总数/高风险/待研判渲染成功）/ 聚合条目「+N 重复」标识存在 / 筛选器选项（HIGH/MEDIUM/LOW/all）存在；既有 8 项断言保持通过
+- [x] T115b [e2e] `scripts/e2e/triage_e2e.cjs` 聚合展开链路浏览器自动化：展开 ALT-003 组 → 组内明细（ALT-028/029）可见 + 折叠按钮出现；点明细「查看」→ 详情区切换为该重复告警且零状态迁移；折叠 → 明细消失、详情区保持（FR-109/110，VS-105 场景 2/3；2026-12-01 补齐，主链路 18 项断言全绿）
 - [x] T116 [polish] 冒烟：`streamlit run app.py` 启动无异常；按 quickstart VS-101~VS-106 逐条执行，验证记录表 ⏳ → ✅/❌；跑 `pytest` 全绿（总量 ≥50，SC-106）
 
 **Checkpoint**: e2e 全绿 + 验证记录表回填 ✅

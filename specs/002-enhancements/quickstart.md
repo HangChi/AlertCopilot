@@ -51,7 +51,7 @@ Phase 1 输出：可执行的端到端验证场景。每条对应 spec 的 Accep
 ### VS-106 回归基线（SC-106）
 
 1. `python -m pytest -q`：001 的 42 例 + 002 新增全部通过（总量 ≥50）。
-2. 既有 playwright e2e 8 项断言保持通过（聚合/统计不破坏既有 DOM 断言）。
+2. 既有 playwright e2e 断言保持通过（聚合/统计/展开不破坏既有 DOM 断言）。
 
 ## 验证记录表
 
@@ -61,7 +61,8 @@ Phase 1 输出：可执行的端到端验证场景。每条对应 spec 的 Accep
 | VS-102 | FR-102/103, SC-102 | ✅ | 初始 24/3/24；研判 ALT-002 后待研判 13→12；页脚 30 条基线说明 |
 | VS-103 | FR-104/105, SC-103 | ✅ | review/confirmed 均有 JSON+MD 下载按钮（文件名 ALT-xxx-triage.json\|md）；确认后仍可导出；pending 无入口 |
 | VS-104 | FR-106/107, SC-104 | ✅ | 研判 A、B → 历史两条；确认 A → confirmed 同步；点击历史零状态迁移（AppTest 断言 states 不变） |
-| VS-105 | FR-108/109/110, SC-105 | ✅ | 24 展示条目（20 普通 + 4 聚合）；展开 ALT-002 见 ALT-026/030 明细；查看 ALT-030 详情切换成功；展开态 rerun 持久 |
-| VS-106 | SC-106 | ✅ | pytest 96 passed（42 基线 + 24 grouping + 14 exports/history + 8 AppTest 冒烟 + 4 容错 + 4 注入，总量 ≥50）；e2e 16 项断言全绿（8 既有 + 4 追加 + mock/inject 可选链路） |
+| VS-105 | FR-108/109/110, SC-105 | ✅ | 24 展示条目（20 普通 + 4 聚合）；展开 ALT-002 见 ALT-026/030 明细；查看 ALT-030 详情切换成功；展开态 rerun 持久；浏览器 e2e 已自动化（展开→明细→查看→折叠 6 项断言，2026-12-01 补齐） |
+| VS-106 | SC-106 | ✅ | pytest 96 passed（42 基线 + 24 grouping + 14 exports/history + 8 AppTest 冒烟 + 4 容错 + 4 注入，总量 ≥50）；e2e 主链路 18 项断言全绿（12 既有 + 6 聚合展开新增），MOCK/INJECT 可选链路另计（22 项全绿） |
 
 > 全部场景在 002 实现完成后已验证通过（2026-12-01，AppTest 交互冒烟 + playwright 真实浏览器 e2e）。
+> 2026-12-01 补充：聚合展开链路浏览器自动化补齐（此前仅 AppTest 冒烟覆盖）。

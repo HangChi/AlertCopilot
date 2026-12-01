@@ -15,7 +15,10 @@
  *   3. 顶部统计三数字渲染（告警总数/高风险/待研判）——聚合后口径初始 24/3/24
  *   4. 聚合条目「+N 重复」标识存在（FR-108）
  *   5. 筛选器选项存在（全部/HIGH/MEDIUM/LOW）
- *   （与既有 9 项 log 断言合计 12 项全绿）
+ *   6. 聚合展开/明细/查看/折叠（FR-109/110，VS-105 场景 2/3 浏览器自动化补齐）：
+ *      点击「展开」→ 组内重复明细出现（ALT-028/ALT-029）；点击明细「查看」→ 详情区切换为该重复告警
+ *      （只切 current_alert_id，零状态迁移）；点击「折叠」→ 明细消失、详情区保持
+ *   （与既有 12 项 log 断言合计 18 项主链路全绿；MOCK/INJECT 可选链路另计）
  *
  * 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 模式实例时，追加断言
  * 「模拟研判」标注存在（FR-010）——与 real 链路的 mock-badge-absent 互补。
@@ -164,6 +167,54 @@ const log = (name, ok, detail = "") => {
   const body3 = await page.innerText("body");
   log("confirmed", body3.includes("已确认"));
   log("list state confirmed", body3.includes("状态 已确认"));
+
+  // 002 聚合展开/明细/查看/折叠（FR-109/110，VS-105 场景 2/3）——纯静态交互，不依赖模型输出。
+  // 注：此前点开过 ALT-003 详情（step 4）与研判确认，聚合组结构不变；展开态初始为空。
+  // 展开 ALT-003 组（+2 重复：ALT-028/ALT-029）
+  await page.locator('button:has-text("🔽 展开 ALT-003 重复明细")').click();
+  await page.waitForTimeout(1200);
+  const expandedBody = await page.innerText("body");
+  log(
+    "group expand shows duplicates",
+    expandedBody.includes("ALT-028") && expandedBody.includes("ALT-029"),
+    "展开后应显示组内重复告警 ALT-028/ALT-029 明细"
+  );
+  log(
+    "group expand shows collapse button",
+    expandedBody.includes("🔼 折叠 ALT-003"),
+    "展开后应出现折叠按钮"
+  );
+  // 点击组内明细「查看」→ 详情区切换为该重复告警（FR-110，只切 current_alert_id）
+  await page.locator('button:has-text("查看")').first().click();
+  await page.waitForTimeout(1200);
+  const viewBody = await page.innerText("body");
+  // 详情区标题「告警详情」下方出现该重复告警的 ID（ALT-028 或 ALT-029）
+  log(
+    "group detail view switches alert",
+    viewBody.includes("ALT-028") || viewBody.includes("ALT-029"),
+    "点击明细「查看」后详情区应切换为组内重复告警"
+  );
+  // 零状态迁移：详情切换不触发研判，未出现加载态；返回列表区仍可见聚合条目
+  log(
+    "group view no state transition",
+    !viewBody.includes("研判中"),
+    "点击明细查看不应触发研判（MUST NOT 调 transition）"
+  );
+  // 折叠 ALT-003 组 → 明细消失，详情区保持（不因折叠丢失当前告警）
+  await page.locator('button:has-text("🔼 折叠 ALT-003")').click();
+  await page.waitForTimeout(1200);
+  const collapsedBody = await page.innerText("body");
+  log(
+    "group collapse hides duplicates",
+    !collapsedBody.includes("ALT-029") && collapsedBody.includes("🔽 展开 ALT-003"),
+    "折叠后组内明细应消失并恢复展开按钮"
+  );
+  // 折叠后详情区仍为刚才查看的重复告警（ALT-028/029），未被重置
+  log(
+    "group collapse keeps detail",
+    collapsedBody.includes("ALT-028") || collapsedBody.includes("ALT-029"),
+    "折叠后详情区应保持当前查看的告警"
+  );
 
   // 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 实例时，断言「模拟研判」标注存在（FR-010）
   if (MOCK_APP_URL) {

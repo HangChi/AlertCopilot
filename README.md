@@ -105,9 +105,10 @@ python -m pytest -q
 
 ### 浏览器端 e2e（playwright，可选）
 
-覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + VS-05 场景 3 非法返回注入（13 + 可选追加断言）：
+覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + VS-05 场景 3 非法返回注入（18 + 可选追加断言）：
 真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 /
-筛选器选项 ≥4；可选 MOCK 链路追加「模拟研判」标注断言；可选 INJECT 链路追加
+筛选器选项 ≥4 / 聚合展开→明细→查看→折叠闭环（VS-105 场景 2/3 浏览器自动化补齐）；
+可选 MOCK 链路追加「模拟研判」标注断言；可选 INJECT 链路追加
 「非法返回 → parse 错误提示 → 不渲染结果 → 可重试」三项断言（VS-05 场景 3 自动化）。
 
 前置：应用运行中且 `AI_PROVIDER=real`、`.env` 已配置真实模型密钥、本机已装 playwright 运行环境。
@@ -116,18 +117,18 @@ python -m pytest -q
 NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
 PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
 node scripts/e2e/triage_e2e.cjs
-# 12/12 全绿（SUMMARY 全 ✓）
+# 18/18 全绿（SUMMARY 全 ✓：含 002 聚合展开/明细/查看/折叠 6 项新断言）
 
 # 可选：追加 mock 模式「模拟研判」标注断言（指向另一个 mock 实例）
 MOCK_APP_URL=http://127.0.0.1:8603 \
 node scripts/e2e/triage_e2e.cjs
-# 13/13 全绿
+# 19/19 全绿
 
 # 可选：追加 VS-05 场景 3 非法返回注入断言（指向 MOCK_INJECT_INVALID=1 的 mock 实例）
 # 启动：AI_PROVIDER=mock MOCK_INJECT_INVALID=1 streamlit run alertcopilot/app.py --server.port 8604
 MOCK_APP_URL=http://127.0.0.1:8603 INJECT_APP_URL=http://127.0.0.1:8604 \
 node scripts/e2e/triage_e2e.cjs
-# 16/16 全绿
+# 22/22 全绿
 ```
 
 端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `INJECT_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
@@ -149,7 +150,7 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（13 + 可选追加断言）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（18 主链路 + MOCK/INJECT 可选追加）
 tests/                        # pytest 用例（96 个：基线 42 + 002 新增 38 + 容错 4 + 注入 4 + AppTest 冒烟 8）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
@@ -188,10 +189,17 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
 - **AI 编程工具使用记录**：本项目由 WorkBuddy（CodeBuddy）智能体在人类监督下实现——
   规划（spec/plan/tasks）与代码实现（services / app / tests）均由 AI 辅助完成，
   人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约 / 002 范围）与最终验收。
-- **实际投入时间**：约 4 小时（001 文档 + 实现）；002 增量（筛选/统计/导出/历史/聚合）约 2 小时。
+- **实际投入时间**：共约 6 小时，按 PRD 11.2 拆分如下：
+  - 需求与方案确认：约 40 分钟（范围锁定、PRD 基线、001 spec/plan/tasks 文档）
+  - 模拟数据准备：约 20 分钟（字段设计、`generate_alerts.py` 生成与校验）
+  - 核心产品开发：约 240 分钟（001 闭环开发约 150 分钟 + 002 筛选/统计/导出/历史/聚合接线约 90 分钟）
+  - 测试与优化：约 45 分钟（pytest 96 用例、playwright e2e、真实模型链路验证、关键 bug 修复）
+  - 整理交付说明：约 15 分钟（README、验证记录表、文档核对回改）
+  > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时；上表为按活动类别的大致归并。
 - **未完成项**：
   1. VS-05 场景 3「非法返回注入」的浏览器端自动化已补齐（`INJECT_APP_URL` 链路，单测 + e2e 双覆盖）；
-     002 聚合展开链路的浏览器端 e2e 仍未自动化（AppTest 冒烟已覆盖，见 `tests/test_app_smoke.py`）。
+     002 聚合展开链路已补齐浏览器端 e2e（展开→明细→查看→折叠 6 项断言，本文件 §测试），
+     AppTest 冒烟（`tests/test_app_smoke.py`）与浏览器 e2e 双覆盖。
   2. 部署/多用户场景已落地指南与基础配置（`docs/DEPLOYMENT.md` + `.streamlit/config.toml`）：
      会话级多用户隔离开箱即用；账号体系/跨会话共享历史为演进路径（§5.3），MVP 不涉及。
 - **已知缺陷修复**（2026-12-01 e2e 捕获）：告警列表 radio 的 option label 曾依赖动态 `states` 并含富文本
