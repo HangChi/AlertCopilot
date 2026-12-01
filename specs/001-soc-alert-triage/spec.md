@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: Draft
+**Status**: Approved
 
 **Input**: 用户任务《改善 SOC 告警处理体验》+ 既有 PRD（AlertCopilot_PRD.docx）
 

@@ -34,7 +34,7 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 41 个用例，覆盖数据/状态机/校验器/差异化 |
+| 测试 | pytest | 42 个用例，覆盖数据/状态机/校验器/差异化 |
 
 ## 运行模式
 
@@ -85,7 +85,7 @@ streamlit run alertcopilot/app.py
 
 ```bash
 python -m pytest -q
-# 41 passed
+# 42 passed
 ```
 
 ## 目录结构
@@ -102,9 +102,27 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-tests/                        # pytest 用例（42 个）
-specs/001-soc-alert-triage/   # Spec Kit 文档（spec/plan/tasks/contracts/quickstart）
+tests/                        # pytest 用例（42 个：conftest / test_alert_service / test_ai_provider）
+specs/001-soc-alert-triage/   # Spec Kit 文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 ```
+
+## 文档导航
+
+本项目采用 GitHub Spec Kit 规范开发，全部需求/设计/验证文档集中在 `specs/001-soc-alert-triage/`：
+
+| 文档 | 内容 | 适用读者 |
+|---|---|---|
+| `specs/001-soc-alert-triage/spec.md` | 功能规格：5 用户故事、12 功能需求（FR）、6 验收标准（SC）、8 项边界情况 | 需求/评审 |
+| `specs/001-soc-alert-triage/plan.md` | 技术方案 + 宪法合规检查 + 实现/验证状态 | 开发/架构 |
+| `specs/001-soc-alert-triage/research.md` | 8 项技术决策（R-01~R-08）及备选方案取舍 | 开发/架构 |
+| `specs/001-soc-alert-triage/data-model.md` | 实体字段、校验不变量、五态状态机、偏差清单 | 开发 |
+| `specs/001-soc-alert-triage/contracts/alerts-data.md` | `alerts.json` 数据契约与样本分布 | 开发 |
+| `specs/001-soc-alert-triage/contracts/ai-provider.md` | AI 适配层接口 + TriageResult Schema + Mock 差异化规则 | 开发 |
+| `specs/001-soc-alert-triage/tasks.md` | 22 个实现任务 + 完成状态追溯表 | 项目管理 |
+| `specs/001-soc-alert-triage/quickstart.md` | VS-01~VS-07 端到端验证场景与验证记录 | 验收/演示 |
+| `specs/001-soc-alert-triage/checklists/requirements.md` | 规格质量自检清单 | 需求/评审 |
+
+另见根目录 `AlertCopilot_PRD.docx`（原始需求输入）。
 
 ## 开发过程说明
 
@@ -114,7 +132,7 @@ specs/001-soc-alert-triage/   # Spec Kit 文档（spec/plan/tasks/contracts/quic
   人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约）与最终验收。
 - **实际投入时间**：约 4 小时（文档阶段 + 实现阶段）。
 - **未完成项**：
-  1. 浏览器端 e2e 验证（VS-05 场景 3 非法返回注入）未自动化，需手动演示；正常链路已通过 playwright 全流程验证。
+  1. 浏览器端 e2e：正常链路（VS-02/03/04）已用 playwright 全流程自动化验证（8/8 全绿）；VS-05 场景 3「非法返回注入」的浏览器端自动化未做，需手动演示（单测已覆盖）。
   2. 部署/多用户场景未涉及（MVP 为本地单机演示）。
 - **真实模型接入**（2026-12-01 已验证）：配置 `.env` 中 `AI_PROVIDER=real` + `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`
   即可切换真实研判（OpenAI 兼容 `/chat/completions`，`response_format=json_object`）。

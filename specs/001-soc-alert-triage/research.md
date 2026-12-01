@@ -28,15 +28,17 @@ Phase 0 输出：resolve 技术决策。每条含 Decision / Rationale / Alterna
 
 ## R-05 数据方案：脚本生成固定 JSON 样本并入库
 
-- **Decision**: `scripts/generate_alerts.py` 生成 `data/alerts.json`（25 条，覆盖 SSH 暴力破解 6 / 异常登录 5 / 端口扫描 5 / 正常登录 8 / 重复相似告警 6 → 部分合并后约 25 条；IP 使用文档保留地址 203.0.113.x 与模拟内网 10.x）。生成产物提交入库，保证演示可复现、样本固定。
+- **Decision**: `scripts/generate_alerts.py` 生成 `data/alerts.json`（30 条，覆盖 SSH 暴力破解 6 / 异常登录 5 / 端口扫描 5 / 正常登录 8 / 重复相似告警 6；IP 使用文档保留地址 203.0.113.x 与模拟内网 10.x）。生成产物提交入库，保证演示可复现、样本固定。
 - **Rationale**: PRD 6.1 建议 20–30 条固定样本；「脚本生成 + 产物入库」兼顾「说明生成方式」与「演示稳定性」（宪法 IV）；无需在运行时重新生成。
-- **Alternatives considered**: 手写 JSON（25 条手写易错且无法说明生成规则）；运行时随机生成（演示不可复现，违反宪法 IV）。
+- **Alternatives considered**: 手写 JSON（30 条手写易错且无法说明生成规则）；运行时随机生成（演示不可复现，违反宪法 IV）。
+- **落地注记（2026-12-01）**: 实际生成 30 条、alert_id 唯一、scenario/severity 分布与契约一致（见 data-model §1.1 与 contracts/alerts-data.md 样本分布）。
 
 ## R-06 测试策略：pytest 轻量单测 + 手动冒烟
 
 - **Decision**: pytest 单测覆盖：告警数据加载与字段校验、状态机合法/非法流转、TriageResult 校验器（含枚举非法、缺字段）、MockProvider 输出格式。界面交互以 manual smoke（快速启动脚本 + 关键路径手点）验证。
 - **Rationale**: 240 分钟预算下 UI 自动化测试（playwright 等）成本过高；核心风险集中在「数据正确性、状态流转、结果校验」三块，单测覆盖性价比最高。
 - **Alternatives considered**: 完整 E2E（超预算）；不测试（违反质量门禁，不可接受）。
+- **落地注记（2026-12-01）**: 单测最终 42 个全绿（tests/）；真实模型接入后，关键链路（加载态、分区结果、无「模拟研判」标注、确认后列表状态同步）另用 playwright 浏览器 e2e 验证通过（8/8），详见 quickstart.md 验证记录。
 
 ## R-07 错误处理边界
 

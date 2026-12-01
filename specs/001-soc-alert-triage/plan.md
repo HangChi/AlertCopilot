@@ -84,6 +84,15 @@ alertcopilot/
 
 **Structure Decision**: 采用单目录应用布局，按 PRD 7.3 基线微调：新增 `ai_provider.py`（AI 适配层独立文件，兑现宪法「接口化」要求）、`scripts/generate_alerts.py`（数据生成脚本，满足「说明生成方式」）、`tests/`（轻量单测）。`alerts.json` 作为生成产物**提交入库**（固定样本保证演示稳定），生成脚本保留以便复现。
 
+## 实现与验证状态（2026-12-01 追加）
+
+> 本小节记录 plan 定稿后的实际落地状态，供追溯，不改动原决策。
+
+- **实现**：22 个任务（tasks.md）已全部完成；`feat/soc-alert-triage` 分支 10 次提交，工作区 clean。
+- **验证**：42 个 pytest 单测全绿；playwright 浏览器 e2e 8/8 全绿（VS-02/03/04 真实模型链路，含加载态、分区结果、无「模拟研判」标注、确认后列表状态同步）。
+- **真实模型**：已接入 OpenAI 兼容端点（`LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL`，标准库 urllib 实现）；实测 ssh_bruteforce → suspicious/HIGH·MEDIUM、normal_login → benign_likely/LOW、anomalous_login/port_scan → suspicious/MEDIUM，证据/缺口/建议分区丰富；未配置密钥时回落 Mock 并标注「模拟研判」。
+- **延迟指标**：单条研判实测约 10s（模型网络耗时，预算 ≤15s 达标）；详见 README「真实模型接入」与 quickstart.md 验证记录。
+
 ## Complexity Tracking
 
 > 宪法检查无违规项，无需复杂度论证。
