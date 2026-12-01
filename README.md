@@ -34,7 +34,7 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 184 个用例（`test_alert_service` 22 / `test_ai_provider` 42 / `test_grouping` 24 / `test_exports_history` 22 / `test_attack_map` 63 / AppTest 冒烟 11），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射 |
+| 测试 | pytest | 244 个用例（`test_alert_service` 22 / `test_ai_provider` 42 / `test_grouping` 24 / `test_exports_history` 31 / `test_attack_map` 63 / `test_smart_grouping` 22 / `test_enrichment` 15 / `test_ai_service` 10 / AppTest 冒烟 15），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射/智能聚合/上下文丰富 |
 
 ## 002 增强能力（筛选 / 统计 / 导出 / 历史 / 聚合）
 
@@ -50,6 +50,8 @@ streamlit run alertcopilot/app.py
 
 > 统计口径说明：6 条 duplicate（MEDIUM 4 + LOW 2）折叠后不再按自身 severity 单独占位，
 > 因此过滤数字为聚合后口径——HIGH→3 / MEDIUM→13 / LOW→8（原始 30 条分布 17/10 仅存在于未聚合基线）。
+> **004 起再叠加智能聚合**：18 个攻击类条目中的 7 条被启发式聚合为 3 组，展示条目 24 → 20
+> （MEDIUM→9），详见下方 004 章节。
 
 ## 003 ATT&CK 技术映射
 
@@ -66,6 +68,24 @@ streamlit run alertcopilot/app.py
 | **导出与历史** | JSON 携带 `attack_techniques` 原字段；Markdown 新增「ATT&CK 技术映射」分区；历史快照同样记录映射（旧结果无字段时兼容为未映射） |
 
 > 置信度（high/medium/low）是**模型对该技术匹配的把握**，与 `risk_level`（处置优先级）语义分离（宪法 II）。
+
+## 004 智能聚合 + 上下文丰富
+
+把「重复告警压缩」从预埋标记升级为**真正的启发式相似度聚合**，并把资产/历史/威胁情报作为
+**增强输入喂给 AI**（零新增依赖，数据源为内置精简静态表）：
+
+| 能力 | 说明 |
+|---|---|
+| **启发式聚合** | 按 `source_ip` + `scenario`（攻击类）+ 60 分钟时间窗动态识别相似告警并聚合；不再依赖预埋 `duplicate_of`。固定样本产生 3 个智能组（`203.0.113.4`+port_scan 3 条 / `.17` / `.38`+anomalous_login 各 2 条），覆盖 7/16 条攻击类告警 |
+| **与预埋组并存** | 002 的 `duplicate_of` 聚合保持原样（4 组）；智能组独立构建、互不干扰，同一告警不会双重归属（SG-3） |
+| **来源可区分** | 条目文案「智能聚合 · 告警名 · +N 相似」vs「+N 重复」；展开后明细标注「智能聚合（启发式）」+ 聚合依据（同源 IP / 时间窗 / 场景） |
+| **不强制合并** | 组内相似告警可单独「查看」并独立研判（展示层语义，不改状态机） |
+| **上下文丰富** | 研判前派生 `enrichment`：资产重要性（关键/重要/普通）、历史行为（同来源近 120 分钟告警数）、威胁情报（已知特征或「暂无已知威胁情报」），随告警 JSON 一起喂给 AI |
+| **证据更具体** | Mock 模式在证据中固定注入上下文派生条目（如「目标资产为关键业务系统，需优先核查」「该来源近期 2 次触发告警」）；Real 模式由模型引用 enrichment 生成 |
+| **导出与历史** | Markdown 新增「上下文丰富」分区；JSON 与历史快照携带 `enrichment`（旧结果无字段时兼容） |
+
+> 统计口径（004 后）：展示条目 30 → **20**（002 预埋聚合 24 → 004 智能聚合再吸收 7 条为 3 组）；
+> 高风险 3 / 待研判 20。页脚标注「智能聚合覆盖 7/16 条」。
 
 ## 运行模式
 
@@ -99,6 +119,7 @@ streamlit run alertcopilot/app.py
 | uncertainties | 信息缺口 / 推断（与证据分离） |
 | recommendations | 处置建议（以核查、观察、人工审批为主） |
 | attack_techniques | **可选**：ATT&CK 映射数组（technique_id / tactic / name / confidence / description），缺失按未映射处理 |
+| enrichment | **可选**：上下文快照（asset_importance / historical_activity / threat_intel），缺失按无上下文处理 |
 
 所有字段在渲染前经严格校验（枚举 + 类型 + alert_id 匹配），校验失败按研判失败处理（FR-006）。
 `attack_techniques` 例外——它是宽松可选字段：非法条目被过滤/降级，不影响研判结果本身（003 R-301 分层）。
@@ -118,14 +139,14 @@ streamlit run alertcopilot/app.py
 
 ```bash
 python -m pytest -q
-# 184 passed（含 AppTest 交互冒烟 11 项）
+# 244 passed（含 AppTest 交互冒烟 15 项）
 ```
 
 ### 浏览器端 e2e（playwright，可选）
 
-覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + 003 映射分区 + VS-05 场景 3 非法返回注入（19 + 可选追加断言）：
-真实模型徽标 / 加载态 / 分区结果 / ATT&CK 映射分区 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 /
-筛选器选项 ≥4 / 聚合展开→明细→查看→折叠闭环（VS-105 场景 2/3 浏览器自动化补齐）；
+覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + 003 映射分区 + 004 智能聚合/上下文 + VS-05 场景 3 非法返回注入（24 + 可选追加断言）：
+真实模型徽标 / 加载态 / 分区结果 / ATT&CK 映射分区 / 上下文丰富区块 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 /
+筛选器选项 ≥4 / 聚合展开→明细→查看→折叠闭环 / 智能组条目与展开（+来源标注、与预埋组并存）；
 可选 MOCK 链路追加「模拟研判」标注 + 映射固定值断言（ssh → T1110/T1110.001/Credential Access、
 良性 → 占位说明）；可选 INJECT 链路追加
 「非法返回 → parse 错误提示 → 不渲染结果 → 可重试」三项断言（VS-05 场景 3 自动化）。
@@ -136,18 +157,18 @@ python -m pytest -q
 NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
 PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
 node scripts/e2e/triage_e2e.cjs
-# 19/19 全绿（SUMMARY 全 ✓：含 003「ATT&CK 技术映射」分区断言）
+# 24/24 全绿（SUMMARY 全 ✓：含 003 映射分区、004 上下文区块与智能组 5 项断言）
 
 # 可选：追加 mock 模式断言（模拟研判标注 + 映射固定值，指向另一个 mock 实例）
 MOCK_APP_URL=http://127.0.0.1:8603 \
 node scripts/e2e/triage_e2e.cjs
-# 22/22 全绿
+# 27/27 全绿
 
 # 可选：追加 VS-05 场景 3 非法返回注入断言（指向 MOCK_INJECT_INVALID=1 的 mock 实例）
 # 启动：AI_PROVIDER=mock MOCK_INJECT_INVALID=1 streamlit run alertcopilot/app.py --server.port 8604
 MOCK_APP_URL=http://127.0.0.1:8603 INJECT_APP_URL=http://127.0.0.1:8604 \
 node scripts/e2e/triage_e2e.cjs
-# 25/25 全绿
+# 30/30 全绿
 ```
 
 端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `INJECT_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
@@ -162,6 +183,8 @@ alertcopilot/
 │   ├── ai_provider.py        # AIProvider 抽象 + RealProvider + MockProvider + 校验器 + 非法注入钩子（VS-05）
 │   ├── ai_service.py         # Prompt 组装 + run_triage 编排
 │   ├── attack_map.py         # ATT&CK 精简目录 + by_id/suggest_for + 宽松规范化（003）
+│   ├── smart_grouping.py     # 启发式相似度聚合 + 条目合并（004）
+│   ├── enrichment.py         # 资产重要性/历史行为/威胁情报派生（004）
 │   ├── grouping.py           # 聚合/过滤/统计纯函数（build_alert_groups/apply_filter/compute_summary）
 │   ├── exports.py            # 导出纯函数（build_export_json / build_export_markdown，零写盘）
 │   └── history.py            # 研判历史快照纯函数（record_history_entry / set_history_confirmed）
@@ -170,11 +193,12 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（19 主链路 + MOCK/INJECT 可选追加）
-tests/                        # pytest 用例（184 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK 映射/AppTest 冒烟）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（24 主链路 + MOCK/INJECT 可选追加）
+tests/                        # pytest 用例（244 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK/智能聚合/上下文/AppTest）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
 specs/003-attack-mapping/     # 003 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
+specs/004-smart-grouping/     # 004 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话隔离/演进路径）
 .streamlit/config.toml        # Streamlit 基础配置（回环绑定/反代适配）
@@ -205,6 +229,12 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
 | `specs/003-attack-mapping/contracts/` | 目录查询与规范化契约 + 展示/导出/历史契约 | 开发 |
 | `specs/003-attack-mapping/quickstart.md` | VS-301~VS-306 端到端验证场景与验证记录 | 验收/演示 |
 | `specs/003-attack-mapping/tasks.md` | 003 任务清单：5 Phase / 19 任务（+ 实现期补充项） | 项目管理 |
+| `specs/004-smart-grouping/spec.md` | 004 功能规格：2 用户故事 + 9 FR + 6 SC + 边界情况 | 需求/评审 |
+| `specs/004-smart-grouping/research.md` | 004 技术决策 R-401~R-408（规则启发式/并存/内置数据源/宽松增强） | 开发/架构 |
+| `specs/004-smart-grouping/data-model.md` | SmartGroup / EnrichmentContext / 数据源表 与 TriageResult 可选字段 | 开发 |
+| `specs/004-smart-grouping/contracts/` | 智能聚合与上下文派生契约 + 展示/导出/历史契约 | 开发 |
+| `specs/004-smart-grouping/quickstart.md` | VS-401~VS-406 端到端验证场景与验证记录 | 验收/演示 |
+| `specs/004-smart-grouping/tasks.md` | 004 任务清单：5 Phase / 18 任务（+ 实现期补充项） | 项目管理 |
 | `docs/AlertCopilot_PRD.docx` | PRD 原始需求输入 | 需求 |
 | `docs/DEPLOYMENT.md` | 部署与多用户指南：局域网/systemd/Nginx 反代/会话隔离/演进路径 | 运维/部署 |
 
@@ -216,13 +246,14 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
 - **AI 编程工具使用记录**：本项目由 WorkBuddy（CodeBuddy）智能体在人类监督下实现——
   规划（spec/plan/tasks）与代码实现（services / app / tests）均由 AI 辅助完成，
   人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约 / 002 范围）与最终验收。
-- **实际投入时间**：共约 7 小时，按 PRD 11.2 拆分如下：
-  - 需求与方案确认：约 55 分钟（范围锁定、PRD 基线、001/002/003 spec 与方案文档）
+- **实际投入时间**：共约 8 小时，按 PRD 11.2 拆分如下：
+  - 需求与方案确认：约 70 分钟（范围锁定、PRD 基线、001~004 spec 与方案文档）
   - 模拟数据准备：约 20 分钟（字段设计、`generate_alerts.py` 生成与校验）
-  - 核心产品开发：约 300 分钟（001 闭环约 150 + 002 筛选/统计/导出/历史/聚合约 90 + 003 ATT&CK 映射约 60）
-  - 测试与优化：约 60 分钟（pytest 184 用例、playwright e2e 19~25 项、真实模型链路验证、关键 bug 修复）
-  - 整理交付说明：约 20 分钟（README、验证记录表、文档核对回改）
-  > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时，003 增量约 1 小时；上表为按活动类别的大致归并。
+  - 核心产品开发：约 340 分钟（001 闭环约 150 + 002 筛选/统计/导出/历史/聚合约 90
+    + 003 ATT&CK 映射约 60 + 004 智能聚合/上下文约 40）
+  - 测试与优化：约 70 分钟（pytest 244 用例、playwright e2e 24~30 项、真实模型链路验证、关键 bug 修复）
+  - 整理交付说明：约 25 分钟（README、验证记录表、文档核对回改）
+  > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时，003 增量约 1 小时，004 增量约 1 小时；上表为按活动类别的大致归并。
 - **未完成项**：
   1. VS-05 场景 3「非法返回注入」的浏览器端自动化已补齐（`INJECT_APP_URL` 链路，单测 + e2e 双覆盖）；
      002 聚合展开链路已补齐浏览器端 e2e（展开→明细→查看→折叠 6 项断言，本文件 §测试），

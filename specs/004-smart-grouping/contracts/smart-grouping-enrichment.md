@@ -35,7 +35,7 @@ compute_summary(alerts, states, entries) ──▶ {total, high, pending}（复�
 
 | 用例 | 输入 | 期望输出 |
 |---|---|---|
-| 同源同场景多目标 | 203.0.113.4 + port_scan（ALT-013/014/015，扫 3 目标） | 智能组 1 个：master=ALT-013（最早），similar=[ALT-014, ALT-015]，reason 含「端口扫描」 |
+| 同源同场景多目标 | 203.0.113.4 + port_scan（ALT-013/014/015，扫 3 目标） | 智能组 1 个：master=ALT-014（最早，15:40:36），similar=[ALT-013, ALT-015]，reason 含「端口扫描」 |
 | 同源同场景 2 条 | 203.0.113.17 + anomalous_login（ALT-007/010） | 智能组 1 个：master=ALT-007，similar=[ALT-010] |
 | 同源同场景 2 条 | 203.0.113.38 + anomalous_login（ALT-008/011） | 智能组 1 个：master=ALT-008，similar=[ALT-011] |
 | 良性场景排除 | normal_login 8 条（来源各异） | 不产生智能组（considered 不含 normal_login） |
@@ -46,6 +46,10 @@ compute_summary(alerts, states, entries) ──▶ {total, high, pending}（复�
 
 > 注：considered = 30 条中攻击类且无预埋标记 = 6 ssh + 5 anomalous + 5 port_scan = 16
 > （6 条 duplicate 与 8 条 normal_login 不参与）；grouped = 3+2+2 = 7。
+>
+> **实现期修正（2026-12-01）**：本表原写「master=ALT-013（最早）」与数据不符——
+> ALT-014 时间 15:40:36 早于 ALT-013 的 15:42:36，按「时间最早」规则 master 应为 **ALT-014**。
+> 实现以规则为准（`test_port_scan_group_master_is_earliest` 断言 ALT-014），本表已更正。
 
 ## 2. derive_enrichment(alert, all_alerts) -> EnrichmentContext
 
@@ -56,6 +60,12 @@ compute_summary(alerts, states, entries) ──▶ {total, high, pending}（复�
 | asset_importance | `asset_importance_map.get(target_ip, "normal")`；未覆盖附加标注「未配置重要性」 |
 | historical_activity | 统计 `all_alerts` 中同 `source_ip`（或同 `user_name`）近 120 分钟内告警数 → `{"count": N, "scope_minutes": 120, "note": "来源近期 N 次告警"}` |
 | threat_intel | `threat_intel_map.get(source_ip, "unknown")`；未覆盖返回 `"unknown"`（不伪造，FR-406） |
+
+> **实现期补充（2026-12-01）**：为承载「未配置重要性」标注，enrichment 额外输出
+> `asset_importance_note` 字段（配置命中时为 `""`，未覆盖时为 `"未配置重要性"`）；
+> `historical_activity.note` 实际文案为「来源近期 N 次告警（120 分钟窗口）」（含「N 次」）。
+> 计数口径：同来源优先（不排除 duplicate 告警，重复告警同样证明来源在活动）；
+> `source_ip` 为空时退化按同 `user_name`；时间不可解析时退化为同来源全量计数。
 
 **必须有的行为用例表**：
 

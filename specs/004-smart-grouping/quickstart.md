@@ -60,11 +60,14 @@ Phase 1 输出：可执行的端到端验证场景。每条对应 spec 的 Accep
 
 | 场景 | 对应条目 | 结果 | 备注 |
 |---|---|---|---|
-| VS-401 | FR-401/403, SC-401 | ⏳ | |
-| VS-402 | FR-401/403, SC-402 | ⏳ | |
-| VS-403 | FR-406/407, SC-403 | ⏳ | |
-| VS-404 | FR-404/405, SC-406 | ⏳ | |
-| VS-405 | FR-409, SC-404 | ⏳ | |
-| VS-406 | SC-405 | ⏳ | |
+| VS-401 | FR-401/403, SC-401 | ✅ | 列表出现「智能聚合 · 端口扫描 · +2 相似」条目（master ALT-014 + ALT-013/ALT-015）；展开显示明细与「智能聚合（启发式）」来源标注；预埋组 4 + 智能组 3 并存；页脚「智能聚合覆盖 7/16 条」；e2e `smart group entry present` / `smart group expand shows similar` / `smart group source label` / `prebuilt and smart groups coexist` 全通过 |
+| VS-402 | FR-401/403, SC-402 | ✅ | 单测 22 例：时间窗 61 分钟不聚合 / 60 分钟边界聚合 / 簇首基准（非链式）/ 不同场景不聚合 / 预埋互斥 / 确定性 / SG-1~SG-5 不变量 |
+| VS-403 | FR-406/407, SC-403 | ✅ | User 消息含 enrichment 三字段（`test_user_message_contains_enrichment_block`）；ALT-001 证据出现「目标资产为关键业务系统，需优先核查」「该来源近期 2 次触发告警」「来源 IP 为已知威胁来源」；unknown 显示「暂无已知威胁情报」；Mock/Real 同结构（同一 derive_enrichment） |
+| VS-404 | FR-404/405, SC-406 | ✅ | 智能组复用展开/折叠/查看交互（≤2 步）；组内 ALT-013 可单独查看并研判（`test_smart_group_members_researchable`）；展开态由 `expanded_smart_groups` 持久 |
+| VS-405 | FR-409, SC-404 | ✅ | 导出 JSON 含 enrichment 三字段；MD 新增「上下文丰富」分区（中文标签 + unknown 中性说明）；历史快照携带 enrichment（深拷贝）；旧结果无字段时导出/历史均不报错 |
+| VS-406 | SC-405 | ✅ | `pytest` 244 passed（≥130）；e2e 24/24 主链路全绿（含 004 五项新断言）、+MOCK 链路 27/27；`streamlit run` 启动无异常，操作路径不增深 |
 
-> 实现完成前全部 ⏳；实现后按行逐条验证并回填 ✅/❌（001/002/003 惯例）。
+> 回填日期：2026-12-01。验证命令与说明见 `README.md` §测试。
+>
+> 口径说明（004 后）：展示条目 30 → 20（002 预埋聚合 24 → 004 智能聚合再吸收 7 条为 3 组）；
+> 统计面板「告警总数」随之变为 20，属预期行为（SC-401）。

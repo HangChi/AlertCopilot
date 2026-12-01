@@ -25,6 +25,11 @@
  *   MOCK 链路（MOCK_APP_URL 提供时）：ssh → T1110 / T1110.001 / Credential Access；
  *     良性（ALT-017）→ 「良性行为，不映射攻击技术」占位说明
  *
+ * 004 追加回归断言（specs/004-smart-grouping/quickstart.md VS-401/VS-403，SC-405）：
+ *   主链路：结果区「上下文丰富」区块恒在（enrichment 由 run_triage 派生，不依赖模型）；
+ *     列表出现「智能聚合 · … · +2 相似」条目；展开 ALT-014 智能组 → ALT-013/ALT-015 明细 +
+ *     「智能聚合（启发式）」来源标注；预埋组（4 个「重复明细」）与智能组（3 个「相似明细」）并存
+ *
  * 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 模式实例时，追加断言
  * 「模拟研判」标注存在（FR-010）——与 real 链路的 mock-badge-absent 互补。
  *
@@ -172,6 +177,12 @@ const log = (name, ok, detail = "") => {
     body2.includes("ATT&CK 技术映射"),
     "结果区应渲染 ATT&CK 技术映射分区"
   );
+  // 004 追加断言：上下文丰富区块恒在（enrichment 由 run_triage 派生，不依赖模型输出）
+  log(
+    "enrichment section rendered",
+    body2.includes("上下文丰富"),
+    "结果区应渲染上下文丰富区块（资产/历史行为/威胁情报）"
+  );
   log("mock badge absent", !body2.includes("模拟研判"), "real 模式不应有模拟研判标注");
 
   await page.locator('button:has-text("✅ 确认研判")').click();
@@ -226,6 +237,37 @@ const log = (name, ok, detail = "") => {
     "group collapse keeps detail",
     collapsedBody.includes("ALT-028") || collapsedBody.includes("ALT-029"),
     "折叠后详情区应保持当前查看的告警"
+  );
+
+  // 004 智能聚合（FR-401/404，VS-401）：静态可见元素断言，不依赖模型输出。
+  // 列表出现智能组条目（203.0.113.4 + port_scan 3 条 → master ALT-014）
+  const smartListBody = await page.innerText("body");
+  log(
+    "smart group entry present",
+    smartListBody.includes("智能聚合") && smartListBody.includes("+2 相似"),
+    "列表应出现「智能聚合 · … · +2 相似」条目"
+  );
+  // 展开智能组 → 明细含 ALT-013/ALT-015 + 来源标注「智能聚合（启发式）」
+  await page.locator('button:has-text("🔽 展开 ALT-014 相似明细")').click();
+  await page.waitForTimeout(1000);
+  const smartExpandedBody = await page.innerText("body");
+  log(
+    "smart group expand shows similar",
+    smartExpandedBody.includes("ALT-013") && smartExpandedBody.includes("ALT-015"),
+    "智能组展开后应显示相似告警 ALT-013/ALT-015"
+  );
+  log(
+    "smart group source label",
+    smartExpandedBody.includes("智能聚合（启发式）"),
+    "智能组明细应标注来源「智能聚合（启发式）」，与预埋组「重复告警」区分"
+  );
+  // 与预埋组并存：预埋组展开按钮同时存在（4 个「重复明细」+ 3 个「相似明细」）
+  const expandRepeats = await page.locator('button:has-text("重复明细")').count();
+  const expandSimilar = await page.locator('button:has-text("相似明细")').count();
+  log(
+    "prebuilt and smart groups coexist",
+    expandRepeats === 4 && expandSimilar === 3,
+    `预埋组=${expandRepeats} 智能组=${expandSimilar}（应 4 + 3）`
   );
 
   // 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 实例时，断言「模拟研判」标注存在（FR-010）

@@ -33,6 +33,7 @@ AttackTechnique / AttackMapping）本阶段**只读复用，不做结构性变�
 | 字段 | 类型 | 说明 | 取值 |
 |---|---|---|---|
 | asset_importance | string | 目标资产重要性 | `critical` / `important` / `normal`（未覆盖默认 `normal` + 标注） |
+| asset_importance_note | string | 资产重要性标注（实现期补充） | 配置命中时 `""`；未覆盖时 `"未配置重要性"` |
 | historical_activity | dict | 历史行为统计 | `{"count": int, "scope_minutes": int, "note": str}` |
 | threat_intel | string | 来源 IP 威胁特征 | 已知特征文本或 `"unknown"`（不伪造，FR-406） |
 

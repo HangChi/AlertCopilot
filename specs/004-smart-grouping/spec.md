@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/004-smart-grouping`
 **Created**: 2026-12-01
-**Status**: Proposed
+**Status**: Approved
 **Input**: PRD 12.3 迭代方向第 1 项（相似度聚合，002 留待后续）+ 第 3 项（基于资产重要性、历史行为和威胁情报丰富上下文）
 
 **基线依赖**: `specs/003-attack-mapping/`（003 已交付：ATT&CK 技术映射，可选增强字段 + 内置精简目录）
