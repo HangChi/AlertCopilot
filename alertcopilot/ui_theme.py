@@ -186,6 +186,19 @@ pre{background:var(--sunken) !important;border:1px solid var(--line-soft) !impor
   border-radius:6px !important;font-family:var(--mono) !important;padding:9px 12px !important;}
 pre code{background:none !important;border:0;color:var(--text-2) !important;font-size:11.5px !important;}
 [data-testid="stCode"]{background:transparent;}
+/* 元素悬浮工具条（代码块的「复制」按钮等）：Streamlit 默认深色实心块，
+   浅色主题下像贴在白卡片上的补丁。统一走令牌，图标颜色跟随文字色。 */
+[data-testid="stBaseButton-elementToolbar"]{
+  background:var(--surface) !important;border:1px solid var(--line) !important;
+  color:var(--text-2) !important;
+}
+[data-testid="stBaseButton-elementToolbar"]:hover{
+  background:var(--surface-2) !important;color:var(--text) !important;
+}
+[data-testid="stBaseButton-elementToolbar"] svg{color:inherit !important;}
+/* 工具条容器本身是 Streamlit 的深色胶囊（无 testid，只能用结构定位）；
+   浅色主题下它会从按钮边缘露出来，成为白卡片上的一块深色补丁。 */
+div:has(> [data-testid="stElementToolbarButton"]){background:transparent !important;box-shadow:none !important;}
 
 /* ── 输入 ── */
 [data-testid="stTextInput"] input{background:var(--sunken);color:var(--text);
