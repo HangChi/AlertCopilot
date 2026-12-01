@@ -12,7 +12,15 @@ headless = true
 gatherUsageStats = false
 
 [theme]
-# 保持默认亮色主题即可；如需暗色可在此覆盖（SOC 红/绿语义配色在 app.py RISK_COLORS 定义）
+# 深色「作战控制台」主题（design/DESIGN-SPEC.md §3）。
+# 这里只设 Streamlit 原生控件的底色与主色；组件级细节由 alertcopilot/ui_theme.py 覆盖。
+# ⚠️ 风险语义配色不在此处：RISK_COLORS 定义在 app.py / ui_theme.py（红=高危，绿=良性）。
+base = "dark"
+primaryColor = "#3E8BFF"
+backgroundColor = "#0A0D13"
+secondaryBackgroundColor = "#121924"
+textColor = "#E9EFF8"
+font = "sans serif"
 
 # ── 多用户/会话相关 ─────────────────────────────────────────────
 # Streamlit 会话默认永不过期；如需回收空闲会话内存，可设置（秒）：

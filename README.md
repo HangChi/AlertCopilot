@@ -36,6 +36,23 @@ streamlit run alertcopilot/app.py
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
 | 测试 | pytest | 281 个用例（`test_alert_service` 22 / `test_ai_provider` 42 / `test_ai_service` 14 / `test_grouping` 24 / `test_exports_history` 31 / `test_attack_map` 63 / `test_smart_grouping` 22 / `test_enrichment` 15 / `test_feedback` 29 / AppTest 冒烟 19），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射/智能聚合/上下文丰富/反馈闭环 |
 
+## 界面（深色作战控制台）
+
+界面层按 `design/DESIGN-SPEC.md` 的设计系统重做：深色底 + 风险语义配色，两栏工作台
+（左＝队列：统计条 / 分段筛选 / 行式列表；右＝详情与研判 + 辅助侧栏）。
+
+- **队列行**带 3px 左侧风险色条，右侧同高一列显示「IP · 等级 · 状态」，两列逐行对齐成一张表；
+  风险色条按选项序号生成 CSS 注入，**不改 `st.radio` 的 label 文本**（label 必须稳定，否则
+  Streamlit 会把 widget 识别为新组件并丢选中态——见 `app.py` 注释）。
+- **研判结论卡**把「行为定性 / 风险等级 / 攻击类型 / 结论」从四列文字升级为一张带风险色边的卡；
+  证据 / 信息缺口 / 处置建议合成三张同构卡片。
+- **操作条常驻**在结果之上，研判完不必滚到页尾才能确认。
+- 主题令牌与组件样式集中在 `alertcopilot/ui_theme.py`（零新增依赖，只注入 `<style>`）；
+  Streamlit 原生控件底色由 `.streamlit/config.toml` 的 `[theme]` 指定。
+
+> 设计原型（离线可交互 HTML，含设计规范）在 `design/`：`design/alertcopilot-console.html`。
+> 重建原型数据：`python3 design/build.py`。
+
 ## 002 增强能力（筛选 / 统计 / 导出 / 历史 / 聚合）
 
 在 001 核心闭环之上，002 增量交付展示层增强（不改状态机、不改数据、零新增依赖）：
@@ -196,6 +213,7 @@ node scripts/e2e/triage_e2e.cjs
 ```
 alertcopilot/
 ├── app.py                    # Streamlit 主应用（筛选/列表/详情/研判/确认/导出/历史/映射卡片；聚合结果跨 rerun 缓存）
+├── ui_theme.py               # 界面主题层：设计令牌 + Streamlit DOM 覆盖样式 + 队列行色条 CSS 注入
 ├── services/
 │   ├── alert_service.py      # 数据加载校验 + 五态状态机
 │   ├── ai_provider.py        # AIProvider 抽象 + RealProvider + MockProvider + 校验器 + 非法注入钩子（VS-05）
@@ -221,7 +239,8 @@ specs/004-smart-grouping/     # 004 特性文档（spec/research/data-model/cont
 specs/005-feedback-loop/      # 005 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话隔离/演进路径）
-.streamlit/config.toml        # Streamlit 基础配置（回环绑定/反代适配）
+design/                       # 界面设计交付：高保真 HTML 原型 + 设计规范 + 原型构建脚本
+.streamlit/config.toml        # Streamlit 基础配置（回环绑定/反代适配/深色主题令牌）
 ```
 
 ## 文档导航

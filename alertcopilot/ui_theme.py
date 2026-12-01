@@ -1,0 +1,367 @@
+"""界面主题层：设计令牌 + Streamlit DOM 覆盖样式（移植 design/src/app.css）。
+
+设计约束（不可违反）：
+- 只改视觉，不改控件类型与文案 —— 281 个 pytest + AppTest 冒烟 + scripts/e2e 均依赖
+  `st.radio` 顺序、按钮 label、`状态 **已确认**` 等文本。
+- 零新增依赖：仅注入 <style>，不引入前端构建链。
+- 队列风险色条按选项序号生成 CSS（st.radio 的每个选项是
+  `stRadioGroup > div:nth-child(n) > label[stRadioOption]`），保证 widget 语义不变。
+
+令牌来源：design/DESIGN-SPEC.md §3
+"""
+
+from __future__ import annotations
+
+import streamlit as st
+
+# 与 app.py 的风险配色同源（红=高危 / 橙=中 / 绿=低），此处供 CSS 与色条复用
+RISK_COLORS = {
+    "HIGH": "#FF5560",
+    "MEDIUM": "#FFB224",
+    "LOW": "#2FCB8D",
+    "UNKNOWN": "#7C8A9C",
+}
+
+_TOKENS = """
+:root{
+  --ac:#3E8BFF; --ac-soft:rgba(62,139,255,.13); --ac-line:rgba(62,139,255,.42);
+  --bg:#0A0D13; --bg-elev:#0E131C; --sunken:#0C1119;
+  --surface:#121924; --surface-2:#182130; --hover:rgba(255,255,255,.04);
+  --line:#212C3B; --line-soft:#1A2431; --line-strong:#2C3A4D;
+  --text:#E9EFF8; --text-2:#93A2B7; --text-3:#7A8A9D;
+  --high:#FF5560; --high-soft:rgba(255,85,96,.13);
+  --med:#FFB224; --med-soft:rgba(255,178,36,.13);
+  --low:#2FCB8D; --low-soft:rgba(47,203,141,.12);
+  --unk:#7C8A9C; --unk-soft:rgba(124,138,156,.12);
+  --tech:#A98BFA; --tech-soft:rgba(169,139,250,.12); --tech-line:rgba(169,139,250,.34);
+  --ok:#2FCB8D; --warn:#FFB224; --danger:#FF5560;
+  --sans:"Inter","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --ease:cubic-bezier(.22,.61,.36,1);
+}
+"""
+
+_BASE = """
+/* ── 画布 ── */
+.stApp,[data-testid="stAppViewContainer"]{background:var(--bg);color:var(--text);}
+[data-testid="stHeader"]{background:transparent;height:0;}
+[data-testid="stHeader"]>div{display:none;}
+[data-testid="stMainBlockContainer"]{padding:0 20px 56px !important;max-width:100% !important;}
+[data-testid="stMain"]{background:var(--bg);}
+section.main > div{max-width:100%;}
+html,body{font-family:var(--sans);}
+a{color:var(--ac);}
+::selection{background:var(--ac-soft);}
+
+/* ── 排版 ── */
+h1,h2,h3,h4,h5{color:var(--text);font-family:var(--sans);letter-spacing:-.015em;}
+h1{font-size:19px !important;font-weight:640 !important;padding:0 !important;margin:0 !important;}
+h2{font-size:15px !important;font-weight:600 !important;}
+h3,[data-testid="stHeading"] h3{
+  font-size:12.5px !important;font-weight:600 !important;color:var(--text) !important;
+  letter-spacing:0;margin:2px 0 8px 0 !important;padding:0 0 7px 0;
+  border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:7px;
+}
+h4{font-size:11px !important;font-weight:600 !important;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--text-3) !important;margin:10px 0 6px !important;}
+p,li{color:var(--text-2);font-size:13px;line-height:1.6;}
+[data-testid="stMarkdownContainer"] p{margin-bottom:.45em;}
+[data-testid="stCaptionContainer"] p,.stCaption p{font-size:11.5px !important;color:var(--text-3) !important;line-height:1.55;}
+strong{color:var(--text);font-weight:600;}
+code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);color:var(--text);
+  border:1px solid var(--line);border-radius:4px;padding:1px 5px;}
+
+/* ── 竖向节奏：压缩 Streamlit 默认的 1rem 间隙 ── */
+[data-testid="stVerticalBlock"]{gap:.55rem;}
+[data-testid="stHorizontalBlock"]{gap:.9rem;}
+
+/* ── 指标：压成统计条 ── */
+[data-testid="stMetric"]{background:var(--surface);border:1px solid var(--line);
+  border-radius:8px;padding:9px 11px;min-height:0;}
+[data-testid="stMetricLabel"] p{font-size:10.5px !important;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--text-3) !important;font-weight:500;}
+[data-testid="stMetricValue"]{font-family:var(--mono);font-size:19px !important;
+  font-weight:600;color:var(--text);line-height:1.25;}
+
+/* ── 按钮 ── */
+[data-testid="stButton"]>button,[data-testid="stDownloadButton"]>button{
+  border-radius:6px;border:1px solid var(--line);background:var(--surface-2);
+  color:var(--text-2);font-size:12px;font-weight:500;min-height:28px;padding:2px 11px;
+  transition:color .15s var(--ease),border-color .15s var(--ease),background .15s var(--ease);
+  box-shadow:none;line-height:1.4;
+}
+/* 聚合展开/折叠、组内「查看」等次级动作：弱化成幽灵按钮，不与研判 CTA 抢注意力 */
+[data-testid="stButton"]>button{
+  background:transparent;border-color:var(--line);color:var(--text-3);
+}
+[data-testid="stButton"]>button:hover,[data-testid="stDownloadButton"]>button:hover{
+  color:var(--text);border-color:var(--line-strong);background:var(--surface-2);
+}
+[data-testid="stButton"]>button:focus-visible{
+  outline:2px solid var(--ac);outline-offset:2px;
+}
+[data-testid="stButton"]>button p,[data-testid="stDownloadButton"]>button p{color:inherit !important;}
+[data-testid="stBaseButton-primary"]{
+  background:var(--ac) !important;border-color:transparent !important;color:#fff !important;
+  box-shadow:0 1px 0 rgba(255,255,255,.12) inset,0 4px 12px -6px var(--ac) !important;
+}
+[data-testid="stBaseButton-primary"] p{color:#fff !important;font-weight:600;}
+[data-testid="stBaseButton-primary"]:hover{background:#5A9CFF !important;color:#fff !important;}
+[data-testid="stButton"]>button:disabled{opacity:.45;}
+
+/* ── 提示条 ── */
+[data-testid="stAlert"]{border-radius:8px;border:1px solid var(--line);
+  background:var(--surface);padding:9px 12px;}
+[data-testid="stAlert"] p{font-size:12px;margin:0;color:var(--text-2);}
+[data-testid="stAlert"] svg{color:var(--text-3);}
+
+/* ── 折叠区 ── */
+[data-testid="stExpander"]{border:1px solid var(--line) !important;border-radius:8px !important;
+  background:var(--surface);overflow:hidden;}
+[data-testid="stExpander"] summary{padding:8px 12px !important;font-size:12.5px;color:var(--text-2);}
+[data-testid="stExpander"] summary:hover{background:var(--hover);color:var(--text);}
+[data-testid="stExpander"] summary p{font-size:12.5px !important;color:inherit !important;margin:0;}
+[data-testid="stExpanderDetails"],[data-testid="stExpander"] [role="region"]{padding:2px 12px 10px;}
+
+/* ── 代码 / JSON ── */
+pre{background:var(--sunken) !important;border:1px solid var(--line-soft) !important;
+  border-radius:6px !important;font-family:var(--mono) !important;}
+pre code{background:none !important;border:0;color:var(--text-2) !important;font-size:11.5px !important;}
+[data-testid="stCode"]{background:transparent;}
+
+/* ── 输入 ── */
+[data-testid="stTextInput"] input{background:var(--sunken);color:var(--text);
+  border:1px solid var(--line);border-radius:6px;font-size:12.5px;}
+[data-testid="stTextInput"] input:focus{border-color:var(--ac-line);box-shadow:0 0 0 3px var(--ac-soft);}
+[data-testid="stWidgetLabel"] p{font-size:12px !important;color:var(--text-2) !important;}
+"""
+
+_RADIO = """
+/* ── 筛选器 → 分段控件 ── */
+[data-testid="stRadioGroup"][aria-orientation="horizontal"]{
+  display:inline-flex !important;gap:2px;padding:3px;width:auto;
+  background:var(--sunken);border:1px solid var(--line);border-radius:8px;
+}
+[data-testid="stRadioGroup"][aria-orientation="horizontal"]>div{border-radius:6px;}
+[data-testid="stRadioGroup"][aria-orientation="horizontal"] label[data-testid="stRadioOption"]{
+  padding:3px 12px;border-radius:6px;min-height:26px;
+}
+/* 分段控件不保留原生圆点：选中态由底色 + 主色文字表达 */
+[data-testid="stRadioGroup"][aria-orientation="horizontal"] label[data-testid="stRadioOption"]>div>div:first-child{
+  display:none !important;
+}
+[data-testid="stRadioGroup"][aria-orientation="horizontal"] label[data-testid="stRadioOption"]>div{
+  justify-content:center;
+}
+[data-testid="stRadioGroup"][aria-orientation="horizontal"]>div[data-selected="true"] label{
+  background:var(--surface-2);box-shadow:0 1px 2px rgba(0,0,0,.3);
+}
+[data-testid="stRadioGroup"][aria-orientation="horizontal"]>div[data-selected="true"] p{
+  color:var(--ac) !important;font-weight:600;
+}
+
+/* ── 告警队列 → 行列表 ── */
+/* ⚠️ stElementContainer 默认 fit-content（实测 196px），必须按 widget key 撑满列宽，
+   否则 nowrap 的选项文本会溢出到右侧状态列。 */
+.st-key-alert_selector{width:100% !important;max-width:100% !important;}
+[data-testid="stRadio"]{width:100%;}
+[data-testid="stRadioGroup"][aria-orientation="vertical"]{
+  gap:0 !important;width:100% !important;max-width:100%;display:flex;flex-direction:column;
+}
+[data-testid="stRadioGroup"][aria-orientation="vertical"]>div{
+  border-radius:6px;position:relative;width:100%;
+}
+[data-testid="stRadioGroup"][aria-orientation="vertical"]>div:hover{background:var(--hover);}
+[data-testid="stRadioGroup"][aria-orientation="vertical"]>div[data-selected="true"]{
+  background:var(--ac-soft);box-shadow:inset 0 0 0 1px var(--ac-line);
+}
+[data-testid="stRadioGroup"][aria-orientation="vertical"] label[data-testid="stRadioOption"]{
+  position:relative;display:flex;align-items:center;
+  width:100% !important;box-sizing:border-box;
+  height:32px;min-height:32px;padding:0 8px 0 13px !important;cursor:pointer;
+}
+/* 风险色条（按序号由 queue_row_css 注入背景色） */
+[data-testid="stRadioGroup"][aria-orientation="vertical"] label[data-testid="stRadioOption"]::before{
+  content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;
+  border-radius:0 2px 2px 0;background:var(--row-risk,transparent);
+}
+/* 隐藏原生圆点：行高亮 + 左侧色条已足够表达选中态 */
+[data-testid="stRadioGroup"][aria-orientation="vertical"] label[data-testid="stRadioOption"]>div>div:first-child{
+  display:none !important;
+}
+[data-testid="stRadioGroup"][aria-orientation="vertical"] label[data-testid="stRadioOption"]>div{
+  display:flex;align-items:center;width:100%;min-width:0;gap:0;overflow:hidden;
+}
+[data-testid="stRadioGroup"][aria-orientation="vertical"] label[data-testid="stRadioOption"]>div>div:last-child{
+  min-width:0;flex:1;overflow:hidden;
+}
+[data-testid="stRadioGroup"][aria-orientation="vertical"] label[data-testid="stRadioOption"] p{
+  font-size:13px !important;color:var(--text) !important;margin:0 !important;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;
+}
+[data-testid="stRadioGroup"][aria-orientation="vertical"]>div[data-selected="true"] p{
+  font-weight:600;
+}
+"""
+
+_QUEUE_META = """
+/* ── 队列右列：IP / 风险 / 状态（与左侧选项 32px 同高，合成一张表） ── */
+.st-key-queue_meta [data-testid="stMarkdownContainer"]{padding:0 !important;}
+.st-key-queue_meta [data-testid="stMarkdownContainer"] p{
+  height:32px;line-height:32px;margin:0 !important;padding:0 2px;letter-spacing:-.01em;
+  font-family:var(--mono);font-size:10px !important;color:var(--text-3) !important;
+  white-space:nowrap;overflow:hidden;
+}
+.st-key-queue_meta [data-testid="stMarkdownContainer"] p strong{
+  font-family:var(--sans);font-size:10.5px;font-weight:600;color:var(--text-2) !important;
+}
+.st-key-queue_meta [data-testid="stMarkdownContainer"] p span[style]{font-weight:600;}
+"""
+
+_HEADER = """
+.ac-head{display:flex;align-items:center;gap:12px;padding:12px 0 13px;
+  border-bottom:1px solid var(--line);margin-bottom:2px;}
+.ac-head .brand{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;
+  background:linear-gradient(145deg,var(--ac),#7C4DFF);box-shadow:0 4px 14px -6px var(--ac);flex:none;}
+.ac-head .brand svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:1.9;
+  stroke-linecap:round;stroke-linejoin:round;}
+.ac-head .tt{min-width:0;}
+.ac-head .tt b{display:block;font-size:16px;font-weight:640;letter-spacing:-.015em;color:var(--text);}
+.ac-head .tt span{font-size:11.5px;color:var(--text-3);}
+.ac-head .meta{margin-left:auto;display:flex;align-items:center;gap:6px;}
+.ac-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
+  font-size:11px;font-weight:500;border:1px solid var(--line);background:var(--surface-2);color:var(--text-2);}
+.ac-pill.info{color:var(--ac);background:var(--ac-soft);border-color:var(--ac-line);}
+.ac-pill.warn{color:var(--warn);background:var(--med-soft);border-color:rgba(255,178,36,.32);}
+.ac-pill.ok{color:var(--ok);background:var(--low-soft);border-color:rgba(47,203,141,.3);}
+.ac-pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;}
+"""
+
+_CARDS = """
+/* ── 结论卡 ── */
+.ac-verdict{position:relative;border:1px solid var(--line);border-radius:10px;padding:13px 16px;
+  background:linear-gradient(180deg,var(--surface-2),var(--surface));overflow:hidden;}
+.ac-verdict::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--sev,var(--unk));}
+.ac-verdict .top{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;}
+.ac-verdict .cell .l{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);}
+.ac-verdict .cell .v{font-size:20px;font-weight:640;line-height:1.25;letter-spacing:-.02em;margin-top:1px;}
+.ac-verdict .cell .v.mono{font-family:var(--mono);font-size:18px;color:var(--sev);letter-spacing:.02em;}
+.ac-verdict .vr{width:1px;align-self:stretch;background:var(--line);}
+.ac-verdict .sum{margin:11px 0 0;padding-top:10px;border-top:1px solid var(--line-soft);
+  font-size:13.5px;line-height:1.65;color:var(--text);}
+.ac-verdict .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;}
+
+/* ── ATT&CK 技术行 ── */
+.ac-tech{display:flex;align-items:center;gap:9px;padding:7px 10px;margin-bottom:5px;
+  border:1px solid var(--line);border-radius:6px;background:var(--surface);}
+.ac-tech .id{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--tech);
+  background:var(--tech-soft);border:1px solid var(--tech-line);border-radius:4px;padding:1px 5px;}
+.ac-tech .nm{font-size:12.5px;font-weight:550;color:var(--text);}
+.ac-tech .tc{font-family:var(--mono);font-size:11px;color:var(--text-3);}
+.ac-tech .cf{margin-left:auto;font-size:10.5px;color:var(--text-3);white-space:nowrap;
+  display:inline-flex;align-items:center;gap:5px;}
+.ac-tech .dots{display:inline-flex;gap:2px;}
+.ac-tech .dots i{width:4px;height:4px;border-radius:50%;background:var(--line-strong);}
+.ac-tech .dots i.on{background:var(--tech);}
+
+/* ── 三段区块 ── */
+.ac-block{border:1px solid var(--line);border-radius:8px;background:var(--surface);
+  padding:10px 13px;margin-top:8px;}
+.ac-block .h{font-size:11.5px;font-weight:600;color:var(--text);display:flex;gap:6px;
+  align-items:center;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--line-soft);}
+.ac-block .h .n{font-family:var(--mono);font-size:10px;color:var(--text-3);
+  background:var(--surface-2);border:1px solid var(--line);border-radius:3px;padding:0 4px;}
+.ac-block ul{margin:0;padding-left:2px;list-style:none;}
+.ac-block li{font-size:12.5px;line-height:1.6;color:var(--text-2);padding:4px 0 4px 16px;position:relative;}
+.ac-block li+li{border-top:1px solid var(--line-soft);}
+.ac-block li::before{content:"";position:absolute;left:2px;top:11px;width:4px;height:4px;
+  border-radius:50%;background:var(--line-strong);}
+
+/* ── 详情键值 ── */
+.ac-kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;margin-bottom:4px;}
+.ac-kv .k{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--text-3);}
+.ac-kv .v{font-family:var(--mono);font-size:12px;color:var(--text);
+  overflow-wrap:break-word;word-break:normal;margin-top:1px;}
+
+/* ── 空状态 ── */
+.ac-empty{display:flex;align-items:center;gap:12px;padding:18px 16px;
+  border:1px dashed var(--line-strong);border-radius:10px;
+  background:color-mix(in srgb,var(--surface) 55%,transparent);}
+.ac-empty .ring{width:36px;height:36px;border-radius:50%;flex:none;display:grid;place-items:center;
+  border:1px dashed var(--line-strong);color:var(--text-3);}
+.ac-empty .ring svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round;}
+.ac-empty b{display:block;font-size:13px;font-weight:600;color:var(--text-2);}
+.ac-empty span{display:block;font-size:11.5px;color:var(--text-3);margin-top:2px;}
+"""
+
+
+def _style(css: str) -> None:
+    st.markdown("<style>{}</style>".format(css), unsafe_allow_html=True)
+
+
+def inject_theme() -> None:
+    """注入基础主题（每次 rerun 调用一次，位于页面最前）。"""
+    _style(_TOKENS + _BASE + _RADIO + _QUEUE_META + _HEADER + _CARDS)
+
+
+def queue_row_css(severities: list[str]) -> None:
+    """按队列选项序号为每行上色（st.radio 的选项顺序 = 展示顺序）。
+
+    用 nth-child 生成而非改 label 文本：label 必须保持稳定纯文本，
+    否则 Streamlit 会把 widget 识别为新组件（见 app.py 注释中的历史 bug）。
+    """
+    rules = []
+    for index, severity in enumerate(severities, start=1):
+        color = RISK_COLORS.get(severity, RISK_COLORS["UNKNOWN"])
+        rules.append(
+            '[data-testid="stRadioGroup"][aria-orientation="vertical"]>div:nth-child({i})'
+            ' label[data-testid="stRadioOption"]::before{{background:{c};}}'.format(i=index, c=color)
+        )
+    if rules:
+        _style("".join(rules))
+
+
+def header_html(mode: str) -> str:
+    """顶部品牌条（替代 st.title + 两行说明）。mode: real|mock。"""
+    label = "模拟研判" if mode == "mock" else "真实模型研判"
+    tone = "warn" if mode == "mock" else "ok"
+    return """
+<div class="ac-head">
+  <div class="brand"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 3.2v5.3c0 4.4-3.1 8.3-7.5 9.8-4.4-1.5-7.5-5.4-7.5-9.8V6.2L12 3z"/>
+  <path d="M9.2 12.2l2 2 3.6-4"/></svg></div>
+  <div class="tt"><b>AlertCopilot</b><span>AI 安全告警智能研判 · 面向 SOC 分析师，AI 辅助研判，人保留最终决策</span></div>
+  <div class="meta">
+    <span class="ac-pill {tone}">{label}</span>
+    <span class="ac-pill warn">模拟数据</span>
+  </div>
+</div>""".format(tone=tone, label=label)
+
+
+def verdict_html(disposition_label: str, disposition_tone: str, risk: str,
+                 attack_type: str, summary: str, triage_time: str, mode: str,
+                 technique_count: int) -> str:
+    """研判结论卡：把「定性 / 风险 / 类型 / 结论」从四列文本升级为一张卡。"""
+    color = RISK_COLORS.get(risk, RISK_COLORS["UNKNOWN"])
+    mode_label = "模拟研判" if mode == "mock" else "真实模型研判"
+    return """
+<div class="ac-verdict" style="--sev:{color}">
+  <div class="top">
+    <div class="cell"><div class="l">行为定性</div><div class="v" style="color:{tone}">{disp}</div></div>
+    <div class="vr"></div>
+    <div class="cell"><div class="l">风险等级</div><div class="v mono">{risk}</div></div>
+    <div class="vr"></div>
+    <div class="cell" style="flex:1;min-width:180px">
+      <div class="l">攻击类型</div>
+      <div class="v" style="font-size:15px;font-weight:600">{attack}</div>
+    </div>
+  </div>
+  <div class="sum">{summary}</div>
+  <div class="meta">
+    <span class="ac-pill">研判时间 {time}</span>
+    <span class="ac-pill info">{mode}</span>
+    <span class="ac-pill">ATT&amp;CK {n} 项映射</span>
+  </div>
+</div>""".format(color=color, tone=disposition_tone, disp=disposition_label, risk=risk,
+                 attack=attack_type, summary=summary, time=triage_time,
+                 mode=mode_label, n=technique_count)

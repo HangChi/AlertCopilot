@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+import html
 import json
 from datetime import datetime
 
 import streamlit as st
 
+from alertcopilot import ui_theme
 from alertcopilot.services.ai_provider import AIError, AIValidationError, create_provider
 from alertcopilot.services.ai_service import load_system_prompt, run_triage
 from alertcopilot.services.alert_service import (
@@ -50,11 +52,21 @@ from alertcopilot.services.feedback import (
 from alertcopilot.services.smart_grouping import build_smart_groups, merge_smart_groups
 
 DATA_PATH = "alertcopilot/data/alerts.json"
-# 中国股市配色不适用；此处按 SOC 常规语义配色（红=风险，绿=良性）
-RISK_COLORS = {"HIGH": "#d32f2f", "MEDIUM": "#f57c00", "LOW": "#2e7d32", "UNKNOWN": "#757575"}
+# 中国股市配色不适用；此处按 SOC 常规语义配色（红=风险，绿=良性）。
+# 调色板单一定义在 ui_theme，供 STYLE 注入与内联 <span> 着色共用。
+RISK_COLORS = ui_theme.RISK_COLORS
+
+# 行为定性 → 展示色（与风险色分离：定性用「语义色」，风险用「等级色」）
+DISPOSITION_TONES = {
+    "suspicious": "#FFB224",
+    "benign_likely": "#2FCB8D",
+    "insufficient_evidence": "#7C8A9C",
+}
 
 # ATT&CK 映射置信度展示名（003 / R-304：模型自评，独立于 risk_level）
 CONFIDENCE_LABELS = {"high": "高", "medium": "中", "low": "低"}
+# 置信度 → 三段刻度（右侧微型刻度，避免只能靠文字判断）
+CONFIDENCE_LEVELS = {"high": 3, "medium": 2, "low": 1}
 
 # 未映射占位说明（按场景区分，spec Edge Case / FR-307）
 MAPPING_PLACEHOLDERS = {
@@ -138,36 +150,37 @@ def current_alert() -> dict | None:
 
 
 def render_header() -> None:
-    st.title("🛡️ AlertCopilot — AI 安全告警智能研判")
-    col_left, col_right = st.columns([3, 1])
-    with col_left:
-        st.caption(
-            "面向 SOC 分析师的告警初步研判辅助工具：AI 输出结构化可复核结果，人保留最终决策。"
-        )
-    with col_right:
-        mode = st.session_state.provider_mode
-        label = "模拟研判" if mode == "mock" else "真实模型研判"
-        st.markdown(f"**模式：`{label}`**")
-    # 数据来源声明（FR-010）
-    st.info("⚠️ 当前展示为 **模拟数据**（scripts/generate_alerts.py 生成），仅用于演示与验证。")
+    """顶部品牌条（替代 st.title：一屏之内把「产品/模式/数据声明」压到一行）。"""
+    st.markdown(
+        ui_theme.header_html(st.session_state.provider_mode), unsafe_allow_html=True
+    )
+    # 数据来源声明（FR-010）：保留完整措辞，不因压缩头部而省略
+    st.caption(
+        "⚠️ 当前展示为**模拟数据**（scripts/generate_alerts.py 生成），仅用于演示与验证，"
+        "不代表真实环境告警分布或准确率。"
+    )
 
 
 def render_stats(summary: dict) -> None:
     """顶部统计三数字（FR-102/103）：总数（过滤后条目）/ 高风险 / 待研判。"""
-    cols = st.columns(3)
+    cols = st.columns(3, gap="small")
     cols[0].metric("告警总数", summary["total"])
     cols[1].metric("高风险", summary["high"])
     cols[2].metric("待研判", summary["pending"])
 
 
 def render_filter() -> str:
-    """风险等级筛选器（FR-101）；返回当前过滤条件。"""
+    """风险等级筛选器（FR-101）；返回当前过滤条件。
+
+    label 视觉隐藏但保留 aria-label：视觉上呈现为分段控件（design §4）。
+    """
     selected = st.radio(
         "按风险等级筛选：",
         options=list(VALID_FILTERS),
         format_func=lambda v: FILTER_LABELS[v],
         index=list(VALID_FILTERS).index(st.session_state.severity_filter),
         horizontal=True,
+        label_visibility="collapsed",
     )
     st.session_state.severity_filter = selected
     return selected
@@ -230,6 +243,7 @@ def render_alert_list(filtered: list, groups: dict) -> None:
 
     items = []
     status_rows = []
+    severities = []
     for entry in filtered:
         alert_id = _entry_alert_id(entry)
         state = states.get(alert_id, PENDING)
@@ -238,17 +252,19 @@ def render_alert_list(filtered: list, groups: dict) -> None:
             if "master" in entry
             else entry["original_severity"]
         )
-        color = RISK_COLORS.get(severity, "#757575")
+        color = RISK_COLORS.get(severity, "#7C8A9C")
         state_label = STATUS_LABELS.get(state, state)
         # radio option：稳定纯文本 label（不依赖动态 states、无富文本）。
         # ⚠️ 2026-12-01 实测：format_func 若返回「含状态文本 + **/span 富文本」的动态 label，
         # 研判/确认后 states 变化会把 widget 识别为新组件 → DOM 选中态丢失、
         # 后续 rerun 把完整富文本 label 污染为 option value（on_change 收到非法值）→ 详情区丢失当前告警。
-        # 故 widget 只承载稳定标识「告警名 · ID」，动态状态行独立渲染在 radio 上方。
+        # 故 widget 只承载稳定标识「告警名 · ID」，动态状态行独立渲染在 radio 右侧同高的一列。
         items.append((alert_id, _entry_label(entry)))
+        severities.append(severity)
+        # 紧凑元数据行：IP · 等级 · 状态。等级文字本身即风险语义（红/橙/绿为其强化），
+        # 不再重复写「风险」二字——1280 宽度下多这两个字会把「状态」挤出列外。
         status_rows.append(
-            "{} · 来源 {} · 风险 <span style='color:{}'>{}</span> · 状态 **{}**".format(
-                alert_id,
+            "{} · <span style='color:{}'>{}</span> · 状态 **{}**".format(
                 entry["master"]["source_ip"] if "master" in entry else entry["source_ip"],
                 color,
                 severity,
@@ -259,26 +275,29 @@ def render_alert_list(filtered: list, groups: dict) -> None:
     # 预构建 aid → label 映射：radio format_func 由 O(n) 线性查找降为 O(1) 字典查询
     labels_by_id = {aid: line for aid, line in items}
 
-    # 动态状态行独立渲染（与 radio widget 解耦，widget 保持稳定）
-    # 含 <span> 着色 → 必须 unsafe_allow_html=True（否则标签按字面文本展示，003 冒烟截图发现）
-    if status_rows:
-        st.markdown("\n\n".join(status_rows), unsafe_allow_html=True)
-
     # 告警选择器：固定 key + on_change 写入 current_alert_id。
     # 用回调而非渲染后赋值——否则历史回跳/组内「查看」按钮设置的 current_alert_id
     # 会在 rerun 时被 radio 的旧 widget 状态覆盖（修复 2026-12-01 AppTest 冒烟发现）。
     def _on_alert_selected() -> None:
         st.session_state.current_alert_id = st.session_state.alert_selector
 
-    st.radio(
-        "选择一条告警查看详情：",
-        options=[item[0] for item in items],
-        format_func=lambda i: labels_by_id[i],
-        index=None,
-        key="alert_selector",
-        on_change=_on_alert_selected,
-        label_visibility="collapsed",
-    )
+    # 队列 = 左「可点选的行」+ 右「来源/风险/状态」两列同高对齐，合成一张表（design §2）。
+    col_pick, col_meta = st.columns([1.05, 1], gap="small", vertical_alignment="top")
+    with col_pick:
+        # 风险色条按选项序号注入（不改 label 文本，见上方注释）
+        ui_theme.queue_row_css(severities)
+        st.radio(
+            "选择一条告警查看详情：",
+            options=[item[0] for item in items],
+            format_func=lambda i: labels_by_id[i],
+            index=None,
+            key="alert_selector",
+            on_change=_on_alert_selected,
+            label_visibility="collapsed",
+        )
+    with col_meta:
+        with st.container(key="queue_meta"):
+            st.markdown("\n\n".join(status_rows), unsafe_allow_html=True)
 
     # 聚合展开区（FR-109/110）：每个聚合条目下渲染展开/折叠按钮 + 组内明细
     render_group_expanders(filtered, groups)
@@ -290,10 +309,33 @@ def render_group_expanders(filtered: list, groups: dict) -> None:
     两路共用交互形态（展开/折叠 + 明细「查看」），仅来源标注与会话键不同：
     预埋组用 `expanded_groups`、标注「重复告警」；智能组用 `expanded_smart_groups`、标注「智能聚合（启发式）」。
     「查看」入口仅切换 current_alert_id，MUST NOT 调 transition（组内告警可单独研判）。
+
+    版式：未展开的组收成一行「展开条」（横向排布），展开后的组在其下渲染明细——
+    否则 7 个按钮纵向堆叠会占掉 7 行，把队列拖长一倍。
     """
+    expanded_entries = []
+    collapsed = []
     for entry in filtered:
         if "master" not in entry:
             continue
+        is_smart = entry.get("group_kind") == "heuristic"
+        bucket = (
+            st.session_state.expanded_smart_groups if is_smart else st.session_state.expanded_groups
+        )
+        if entry["master"]["alert_id"] in bucket:
+            expanded_entries.append(entry)
+        else:
+            collapsed.append(entry)
+
+    if collapsed:
+        with st.container(horizontal=True, gap="small"):
+            for entry in collapsed:
+                if entry.get("group_kind") == "heuristic":
+                    _render_smart_expand_button(entry)
+                else:
+                    _render_prebuilt_expand_button(entry)
+
+    for entry in expanded_entries:
         if entry.get("group_kind") == "heuristic":
             _render_smart_group(entry)
         else:
@@ -314,54 +356,58 @@ def _render_detail_row(alert: dict, states: dict, prefix: str) -> None:
     )
 
 
+def _render_prebuilt_expand_button(entry: dict) -> None:
+    """预埋组：折叠态只渲染一个「展开」按钮（横向排布在展开条里）。"""
+    master_id = entry["master"]["alert_id"]
+    if st.button(
+        f"🔽 展开 {master_id} 重复明细（{entry['duplicate_count']} 条）",
+        key=f"expand_{master_id}",
+    ):
+        st.session_state.expanded_groups.add(master_id)
+        st.rerun()
+
+
 def _render_prebuilt_group(entry: dict, groups: dict) -> None:
-    """预埋聚合组（002 行为不变）：组内明细为重复告警（duplicate_of 指向主告警）。"""
+    """预埋聚合组（已展开）：组内明细为重复告警（duplicate_of 指向主告警）。"""
     states = st.session_state.states
     master_id = entry["master"]["alert_id"]
     group = groups[master_id]
-    expanded = master_id in st.session_state.expanded_groups
 
-    if expanded:
-        if st.button(f"🔼 折叠 {master_id} 重复明细", key=f"collapse_{master_id}"):
-            st.session_state.expanded_groups.discard(master_id)
+    if st.button(f"🔼 折叠 {master_id} 重复明细", key=f"collapse_{master_id}"):
+        st.session_state.expanded_groups.discard(master_id)
+        st.rerun()
+    for dup in group.duplicates:
+        _render_detail_row(dup, states, prefix="")
+        if st.button("查看", key=f"view_dup_{dup['alert_id']}"):
+            st.session_state.current_alert_id = dup["alert_id"]
             st.rerun()
-        for dup in group.duplicates:
-            _render_detail_row(dup, states, prefix="")
-            if st.button("查看", key=f"view_dup_{dup['alert_id']}"):
-                st.session_state.current_alert_id = dup["alert_id"]
-                st.rerun()
-    else:
-        if st.button(
-            f"🔽 展开 {master_id} 重复明细（{len(group.duplicates)} 条）",
-            key=f"expand_{master_id}",
-        ):
-            st.session_state.expanded_groups.add(master_id)
-            st.rerun()
+
+
+def _render_smart_expand_button(entry: dict) -> None:
+    """智能组：折叠态只渲染一个「展开」按钮。"""
+    master_id = entry["master"]["alert_id"]
+    if st.button(
+        f"🔽 展开 {master_id} 相似明细（{entry['similar_count']} 条）",
+        key=f"expand_smart_{master_id}",
+    ):
+        st.session_state.expanded_smart_groups.add(master_id)
+        st.rerun()
 
 
 def _render_smart_group(entry: dict) -> None:
-    """智能聚合组（004）：明细标注「智能聚合（启发式）」，与预埋组来源区分（R-406）。"""
+    """智能聚合组（已展开）：明细标注「智能聚合（启发式）」，与预埋组来源区分（R-406）。"""
     states = st.session_state.states
     master_id = entry["master"]["alert_id"]
     similar = entry["similar_alerts"]
-    expanded = master_id in st.session_state.expanded_smart_groups
 
-    if expanded:
-        if st.button(f"🔼 折叠 {master_id} 相似明细", key=f"collapse_smart_{master_id}"):
-            st.session_state.expanded_smart_groups.discard(master_id)
-            st.rerun()
-        st.caption("🧠 智能聚合（启发式）：{}".format(entry.get("similarity_reason", "")))
-        for alert in similar:
-            _render_detail_row(alert, states, prefix="🧠 ")
-            if st.button("查看相似告警", key=f"view_similar_{alert['alert_id']}"):
-                st.session_state.current_alert_id = alert["alert_id"]
-                st.rerun()
-    else:
-        if st.button(
-            f"🔽 展开 {master_id} 相似明细（{len(similar)} 条）",
-            key=f"expand_smart_{master_id}",
-        ):
-            st.session_state.expanded_smart_groups.add(master_id)
+    if st.button(f"🔼 折叠 {master_id} 相似明细", key=f"collapse_smart_{master_id}"):
+        st.session_state.expanded_smart_groups.discard(master_id)
+        st.rerun()
+    st.caption("🧠 智能聚合（启发式）：{}".format(entry.get("similarity_reason", "")))
+    for alert in similar:
+        _render_detail_row(alert, states, prefix="🧠 ")
+        if st.button("查看相似告警", key=f"view_similar_{alert['alert_id']}"):
+            st.session_state.current_alert_id = alert["alert_id"]
             st.rerun()
 
 
@@ -369,22 +415,35 @@ def render_detail() -> None:
     st.subheader("🔍 告警详情")
     alert = current_alert()
     if alert is None:
-        st.caption("← 从左侧选择一条告警开始研判。")
+        st.markdown(
+            "<div class='ac-empty'>"
+            "<div class='ring'><svg viewBox='0 0 24 24'><path d='M4 6h16'/><path d='M4 12h16'/>"
+            "<path d='M4 18h9'/></svg></div>"
+            "<div><b>从左侧选择一条告警开始研判</b>"
+            "<span>选中后在此查看原始字段与日志，并在下方发起 AI 研判</span></div>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
         return
 
-    for key, label in DETAIL_FIELDS:
-        value = alert.get(key, "")
-        st.markdown(f"**{label}**：`{value}`")
+    # 键值网格：9 个字段压成 3 列，等宽字体让 IP / 时间 / ID 竖向对齐（design §3）
+    cells = "".join(
+        "<div><div class='k'>{}</div><div class='v'>{}</div></div>".format(
+            html.escape(label), html.escape(str(alert.get(key, "")))
+        )
+        for key, label in DETAIL_FIELDS
+    )
+    st.markdown("<div class='ac-kv'>{}</div>".format(cells), unsafe_allow_html=True)
 
     raw_log = alert.get("raw_log", "")
-    st.markdown("**原始日志**：")
+    st.markdown("**原始日志**")
     if len(raw_log) > 300:  # 过长截断展示，不静默丢弃（Edge Case / PRD 5.6）
         st.code(raw_log[:300] + "\n……（日志过长已截断）", language=None)
     else:
         st.code(raw_log or "（无原始日志）", language=None)
 
     context = alert.get("context")
-    st.markdown("**上下文**：")
+    st.markdown("**上下文**")
     if context:
         st.json(context)
     else:
@@ -411,10 +470,26 @@ def render_attack_mapping(result: dict, alert: dict | None) -> None:
         name = technique.get("name") or catalog.get("name", "")
         tactic = technique.get("tactic") or catalog.get("tactic", "")
         confidence = technique.get("confidence", "")
+        confidence_label = CONFIDENCE_LABELS.get(confidence, confidence)
+        # 行式布局：ID 徽章 / 名称 / 战术 / 置信度右对齐——流水句里三者权重相同，扫不出重点
+        dots = "".join(
+            "<i class='{}'></i>".format("on" if i < CONFIDENCE_LEVELS.get(confidence, 0) else "")
+            for i in range(1, 4)
+        )
         st.markdown(
-            "`{}` · **{}** · {} · 置信度 `{}`".format(
-                technique_id, name, tactic, CONFIDENCE_LABELS.get(confidence, confidence)
-            )
+            "<div class='ac-tech'>"
+            "<span class='id'>{tid}</span>"
+            "<span class='nm'>{name}</span>"
+            "<span class='tc'>{tactic}</span>"
+            "<span class='cf'><span class='dots'>{dots}</span>置信度 {conf}</span>"
+            "</div>".format(
+                tid=html.escape(technique_id),
+                name=html.escape(name),
+                tactic=html.escape(tactic),
+                dots=dots,
+                conf=html.escape(confidence_label),
+            ),
+            unsafe_allow_html=True,
         )
         # 展开式单步查看说明（R-306 / SC-306：不新增页面，操作路径不增深）
         with st.expander("📖 技术说明 · {}".format(technique_id)):
@@ -552,11 +627,13 @@ def render_feedback_panel() -> None:
     triaged_count = _triaged_count()
     summary = summarize_feedback(records, triaged_count)
 
-    cols = st.columns(4)
-    cols[0].metric("有用", summary["useful"])
-    cols[1].metric("无用", summary["useless"])
-    cols[2].metric("误判", summary["misjudged"])
-    cols[3].metric("反馈率", "{:.0%}".format(summary["feedback_rate"]))
+    # 侧栏宽度有限：2×2 而非一行四列，否则每个数字只剩 ~60px、可读性差
+    row1 = st.columns(2, gap="small")
+    row1[0].metric("有用", summary["useful"])
+    row1[1].metric("无用", summary["useless"])
+    row2 = st.columns(2, gap="small")
+    row2[0].metric("误判", summary["misjudged"])
+    row2[1].metric("反馈率", "{:.0%}".format(summary["feedback_rate"]))
     st.caption("反馈率 = 反馈总数 / 已完成研判数（当前 {} 条研判）".format(triaged_count))
 
     with st.expander("📋 反馈记录（{} 条）".format(summary["total"])):
@@ -639,6 +716,71 @@ def render_history_panel() -> None:
             st.rerun()
 
 
+def _render_block(title: str, items: list, empty_text: str, icon: str) -> None:
+    """结果区三段区块（证据 / 信息缺口 / 处置建议）统一成卡片样式。
+
+    用 HTML 列表而非 st.markdown("- ...")：默认列表在深色底上无容器边界，
+    三块会糊成一片；卡片化后分析师能一眼区分「已证实 / 待补充 / 建议动作」。
+    """
+    if items:
+        body = "".join("<li>{}</li>".format(html.escape(str(item))) for item in items)
+    else:
+        body = "<li style='color:var(--text-3)'>{}</li>".format(html.escape(empty_text))
+    st.markdown(
+        "<div class='ac-block'><div class='h'>{} {}<span class='n'>{}</span></div>"
+        "<ul>{}</ul></div>".format(icon, html.escape(title), len(items), body),
+        unsafe_allow_html=True,
+    )
+
+
+def _render_triage_actions(alert: dict, state: str) -> None:
+    """操作条：研判 / 重试 / 确认（常驻，位于结果之上）。
+
+    放在结果上方而非页尾：研判完要滚动很久才够到「确认」是原界面的主要卡点。
+    """
+    analyzing = state == ANALYZING
+    has_result = st.session_state.triage_results.get(alert["alert_id"]) is not None
+    btn_col1, btn_col2 = st.columns([1, 1], gap="small")
+
+    with btn_col1:
+        if analyzing:
+            st.button("⏳ 研判中…", disabled=True)
+        else:
+            if state == FAILED:
+                label = "重试研判"
+            elif has_result:
+                # 已有结果时按钮文案必须是「重新研判」——否则「开始研判」会被误读为未研判过
+                label = "重新研判"
+            else:
+                label = "开始 AI 研判"
+            # 已有结果后，「确认」才是唯一主操作；「重新研判」降为次级，避免两个同权重主按钮
+            if st.button(
+                label,
+                key=f"triage_{alert['alert_id']}",
+                use_container_width=True,
+                type="secondary" if has_result else "primary",
+            ):
+                # spinner 提供加载态（FR-004）；完成后 rerun 让结果用新状态渲染
+                with st.spinner("AI 研判中，请稍候…"):
+                    do_triage(alert)
+                st.rerun()
+
+    with btn_col2:
+        if state == REVIEW:
+            if st.button(
+                "✅ 确认研判",
+                key=f"confirm_{alert['alert_id']}",
+                use_container_width=True,
+                type="primary",
+            ):
+                confirm_triage(alert["alert_id"])
+                st.rerun()
+        elif state == CONFIRMED:
+            st.success("已确认 — 该告警处置完成。")
+        else:
+            st.button("确认研判（需先完成研判）", disabled=True, use_container_width=True)
+
+
 def render_triage_area() -> None:
     st.subheader("🤖 AI 研判")
     alert = current_alert()
@@ -659,6 +801,9 @@ def render_triage_area() -> None:
         else:
             st.error("AI 返回内容无法解析或不符合格式，请重试。")
 
+    # 操作条常驻在结果之上（研判 → 复核 → 确认，动作始终在视野内）
+    _render_triage_actions(alert, state)
+
     # 已有结果（仅 review 状态展示，校验通过才渲染，FR-006）
     result = st.session_state.triage_results.get(alert_id)
     if result is not None:
@@ -667,13 +812,19 @@ def render_triage_area() -> None:
             st.caption("（模拟研判 — 由 MockProvider 生成，不代表真实模型输出）")
 
         disposition = result["disposition"]
-        risk = result["risk_level"]
-        color = RISK_COLORS.get(risk, "#757575")
-        cols = st.columns(4)
-        cols[0].markdown(f"**行为定性**：{DISPOSITION_LABELS.get(disposition, disposition)}")
-        cols[1].markdown(f"**风险等级**：<span style='color:{color}'>{risk}</span>", unsafe_allow_html=True)
-        cols[2].markdown(f"**攻击类型**：{result['attack_type']}")
-        cols[3].markdown(f"**结论**：{result['summary']}")
+        st.markdown(
+            ui_theme.verdict_html(
+                disposition_label=DISPOSITION_LABELS.get(disposition, disposition),
+                disposition_tone=DISPOSITION_TONES.get(disposition, "#7C8A9C"),
+                risk=result["risk_level"],
+                attack_type=result["attack_type"],
+                summary=result["summary"],
+                triage_time=_latest_triage_time(alert_id) or "—",
+                mode=st.session_state.provider_mode,
+                technique_count=len(result.get("attack_techniques") or []),
+            ),
+            unsafe_allow_html=True,
+        )
 
         # 003：ATT&CK 映射卡片（有映射渲染徽章，未映射按场景占位）
         render_attack_mapping(result, alert)
@@ -681,54 +832,16 @@ def render_triage_area() -> None:
         # 004：上下文丰富（资产 / 历史行为 / 威胁情报；无 enrichment 时不渲染）
         render_enrichment(result)
 
-        with st.expander("📌 证据（直接可见）", expanded=True):
-            for item in result["evidence"]:
-                st.markdown(f"- {item}")
-            if not result["evidence"]:
-                st.caption("（无直接证据）")
-
-        with st.expander("❓ 信息缺口 / 推断", expanded=True):
-            for item in result["uncertainties"]:
-                st.markdown(f"- {item}")
-            if not result["uncertainties"]:
-                st.caption("（无明显信息缺口）")
-
-        with st.expander("💡 处置建议", expanded=True):
-            for item in result["recommendations"]:
-                st.markdown(f"- {item}")
-            if not result["recommendations"]:
-                st.caption("（无建议）")
+        # 证据 / 缺口 / 建议：三张同构卡片，而不是三个默认 expander
+        _render_block("证据（直接可见）", result["evidence"], "（无直接证据）", "📌")
+        _render_block("信息缺口 / 推断", result["uncertainties"], "（无明显信息缺口）", "❓")
+        _render_block("处置建议", result["recommendations"], "（无建议）", "💡")
 
         # 导出入口（FR-104/105）：仅 review/confirmed 且有结果时渲染下载按钮
         if state in (REVIEW, CONFIRMED):
             render_export_buttons(alert_id, result)
             # 005 反馈入口（复用同一出口原则，R-505）
             render_feedback_entry(alert, result, _latest_triage_time(alert_id))
-
-    # 按钮区：研判 / 重试 / 确认
-    analyzing = state == ANALYZING
-    btn_col1, btn_col2 = st.columns([1, 1])
-
-    with btn_col1:
-        if analyzing:
-            st.button("⏳ 研判中…", disabled=True)
-        else:
-            label = "重试研判" if state == FAILED else "开始 AI 研判"
-            if st.button(label, key=f"triage_{alert_id}", use_container_width=True):
-                # spinner 提供加载态（FR-004）；完成后 rerun 让结果用新状态渲染
-                with st.spinner("AI 研判中，请稍候…"):
-                    do_triage(alert)
-                st.rerun()
-
-    with btn_col2:
-        if state == REVIEW:
-            if st.button("✅ 确认研判", key=f"confirm_{alert_id}", use_container_width=True):
-                confirm_triage(alert_id)
-                st.rerun()
-        elif state == CONFIRMED:
-            st.success("已确认 — 该告警处置完成。")
-        else:
-            st.button("确认研判（需先完成研判）", disabled=True, use_container_width=True)
 
 
 def do_triage(alert: dict) -> None:
@@ -786,7 +899,14 @@ def confirm_triage(alert_id: str) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="AlertCopilot — AI 告警研判", page_icon="🛡️", layout="wide")
+    st.set_page_config(
+        page_title="AlertCopilot — AI 告警研判",
+        page_icon="🛡️",
+        layout="wide",
+        initial_sidebar_state="collapsed",
+    )
+    # 主题先注入：样式块需早于组件出现，避免首帧闪白
+    ui_theme.inject_theme()
     try:
         init_session_state()
     except AlertDataError as exc:
@@ -795,16 +915,20 @@ def main() -> None:
         st.stop()
 
     render_header()
-    filtered, groups, coverage = render_pipeline()
 
-    left, right = st.columns([1, 1.4])
+    # 两栏工作台：左＝队列（计数/筛选/列表），右＝研判主区 + 辅助侧栏（design §2）
+    left, right = st.columns([0.9, 1.6], gap="large")
     with left:
+        filtered, groups, coverage = render_pipeline()
         render_alert_list(filtered, groups)
-        render_detail()
     with right:
-        render_triage_area()
-        render_feedback_panel()
-        render_history_panel()
+        main_col, side_col = st.columns([1.6, 1], gap="large")
+        with main_col:
+            render_detail()
+            render_triage_area()
+        with side_col:
+            render_feedback_panel()
+            render_history_panel()
 
     # 页脚：样本基线说明（FR-103）+ 智能聚合覆盖（004 FR-403）
     st.caption(
