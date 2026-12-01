@@ -1,8 +1,14 @@
 <!--
 Sync Impact Report
-- Version change: 0.0.0 (template scaffold) → 1.0.0
-- Modified principles: 全部重写（模板为占位符脚手架，按本仓库实际约束重写）
-- Added sections: 技术栈与架构约束 / 合规与安全边界 / 开发工作流与质量门禁
+- Version change: 1.0.0 → 1.1.0
+- Modified principles:
+  - I「最小闭环优先」：「不做告警聚合」由「全阶段禁止」收敛为「001 阶段边界」——
+    002 引入展示级重复告警聚合压缩（仅列表折叠/展开与明细展示，不改变告警数据、不执行合并研判、
+    不触碰 AI 输出链路）；SOAR 级自动聚合/去重/关联仍为非目标（PRD 12.3）。
+  - 新增 IV「P1 增强能力（002）」：筛选 / 统计 / 导出 / 研判历史为 002 范围，可追溯回 PRD 4.2 P1。
+- Added sections: 无
+- 评估对既有 spec/plan 的影响：001 spec/plan 明确「不做告警聚合」为 001 非目标；本修订仅放宽
+  002 阶段的展示级聚合，001 已交付内容不受影响，无需回改 001 文档。
 - Follow-up TODOs:
   - 大模型 API 供应商与型号未定（PRD 12.2 待确认），AI 适配层必须接口化，实现阶段再选型
   - AI 编程工具实际使用记录（ChatGPT/Cursor 等）须在交付说明中据实填写，不得虚构
@@ -15,8 +21,10 @@ Sync Impact Report
 ## Core Principles
 
 ### I. 最小闭环优先（NON-NEGOTIABLE）
-- 本次 MVP 只做「告警选择 → 详情查看 → AI 研判 → 人工确认」四步闭环。
-- 实现阶段 MUST NOT 扩展非 PRD 范围的功能（不做告警聚合、真实设备联动、自动处置、登录权限、数据库）。
+- 001 阶段只做「告警选择 → 详情查看 → AI 研判 → 人工确认」四步闭环。
+- 001 阶段 MUST NOT 扩展非 PRD 范围的功能（不做告警聚合、真实设备联动、自动处置、登录权限、数据库）。
+- 002 阶段引入展示级重复告警聚合压缩（列表折叠/展开与明细展示）MUST NOT：修改底层告警数据、
+  执行合并研判、接入 SOAR/自动处置；聚合仅作用于展示层。
 - 时间预算 240 分钟内，P0 功能必须全部完成；P1 功能仅在前置完成后 MAY 追加。
 
 ### II. AI 可复核（NON-NEGOTIABLE）
@@ -34,6 +42,12 @@ Sync Impact Report
 - 模拟告警样本 MUST 覆盖可疑攻击 / 一般异常 / 正常行为 / 证据不足四类场景（数量分布见 spec）。
 - 模型调用失败、超时、非 JSON 输出时 MUST 有清晰错误提示与重试入口，不得静默显示伪造成功。
 - 主要操作路径不得超过四步，关键按钮和当前状态 MUST 清晰可见。
+
+### V. P1 增强能力（002 范围，PRD 4.2 可追溯）
+- 告警列表 MUST 支持按风险等级筛选（过滤展示，不改变底层数据）。
+- 顶部 MUST 展示简单统计：告警总数 / 高风险数 / 待研判数；统计口径 MUST 与列表过滤联动一致。
+- 单条研判结果 MUST 支持导出 JSON 或 Markdown（导出内容与界面展示一致）。
+- 会话内 MUST 保留已完成的研判历史（含结果与确认状态），历史 MUST 只读、不影响当前研判。
 
 ## 技术栈与架构约束
 - 语言 Python，交互界面 Streamlit，数据本地 JSON/CSV + Session State，配置环境变量 / .env（MUST NOT 提交 .env）。
@@ -57,4 +71,4 @@ Sync Impact Report
 - 复杂度必须被论证：任何引入超过「Streamlit + 标准库 + 一个 HTTP 客户端」的方案，必须在 plan 中给出 Rationale，否则视为过度设计。
 - plan 阶段的 Constitution Check MUST 逐条核对本文档，通过或标注 N/A 并说明原因。
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-01
+**Version**: 1.1.0 | **Ratified**: 2026-12-01 | **Last Amended**: 2026-12-01
