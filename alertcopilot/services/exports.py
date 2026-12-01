@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 
+from .enrichment import asset_importance_label, threat_intel_label
+
 # 导出字段顺序（与界面展示一致，契约 §1；列表字段逐项）
 MARKDOWN_HEADERS = {
     "alert_id": "告警 ID",
@@ -38,6 +40,9 @@ LIST_TITLES = {
 ATTACK_SECTION_TITLE = "ATT&CK 技术映射"
 ATTACK_EMPTY_NOTE = "未匹配到已知 ATT&CK 技术。"
 CONFIDENCE_LABELS = {"high": "高", "medium": "中", "low": "低"}
+
+# 004：上下文丰富分区（FR-409 / contracts/enrichment-display-export-history.md §2.2）
+ENRICHMENT_SECTION_TITLE = "上下文丰富"
 
 
 def build_export_json(result: dict) -> str:
@@ -70,6 +75,7 @@ def build_export_markdown(result: dict) -> str:
             lines.append("（无）")
         lines.append("")
     lines.extend(_attack_map_section(result))
+    lines.extend(_enrichment_section(result))
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -93,5 +99,27 @@ def _attack_map_section(result: dict) -> list[str]:
         description = technique.get("description")
         if description:
             lines.append("  - {}".format(description))
+    lines.append("")
+    return lines
+
+
+def _enrichment_section(result: dict) -> list[str]:
+    """上下文丰富分区（004）：三字段逐项列出；无 enrichment 时不渲染该分区（旧结果兼容）。"""
+    enrichment = result.get("enrichment") or {}
+    if not enrichment:
+        return []
+    lines: list[str] = ["## {}".format(ENRICHMENT_SECTION_TITLE), ""]
+    importance = enrichment.get("asset_importance", "normal")
+    note = enrichment.get("asset_importance_note") or ""
+    lines.append(
+        "- 资产重要性：{}{}".format(
+            asset_importance_label(importance), "（{}）".format(note) if note else ""
+        )
+    )
+    activity = enrichment.get("historical_activity") or {}
+    lines.append("- 历史行为：{}".format(activity.get("note") or "无历史数据"))
+    lines.append(
+        "- 威胁情报：{}".format(threat_intel_label(enrichment.get("threat_intel", "unknown")))
+    )
     lines.append("")
     return lines

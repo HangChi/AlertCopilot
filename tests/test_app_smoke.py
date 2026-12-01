@@ -23,9 +23,10 @@ from streamlit.testing.v1 import AppTest
 
 APP_PATH = str(Path(__file__).resolve().parent.parent / "alertcopilot" / "app.py")
 
-# 实测基准（specs/002-enhancements/contracts/grouping-filter-stats.md）：
-# 30 条原始 → 24 展示条目（20 普通 + 4 聚合组）；HIGH 3 / MEDIUM 13 / LOW 8
-INIT_METRICS = {"告警总数": "24", "高风险": "3", "待研判": "24"}
+# 实测基准（specs/004-smart-grouping/contracts/smart-grouping-enrichment.md §1）：
+# 30 条原始 → 002 预埋口径 24 条目（20 普通 + 4 聚合组）→ 004 智能聚合再吸收 7 条为 3 组 →
+# 20 展示条目（13 普通/预埋组 + 4 预埋组 + 3 智能组）；HIGH 3 / pending 20
+INIT_METRICS = {"告警总数": "20", "高风险": "3", "待研判": "20"}
 
 
 def _fresh() -> AppTest:
@@ -61,12 +62,17 @@ def test_initial_render_stats_and_lists():
     assert _metrics(at) == INIT_METRICS
     # 筛选器 4 项（全部/HIGH/MEDIUM/LOW）
     assert at.radio[0].options == ["全部", "HIGH", "MEDIUM", "LOW"]
-    # 告警列表 = 24 展示条目（20 普通 + 4 聚合）
-    assert len(at.radio[1].options) == 24
-    # 聚合展开按钮 4 个（ALT-001/002/003/005）
+    # 告警列表 = 20 展示条目（004：预埋组 4 + 智能组 3 + 其余 13）
+    assert len(at.radio[1].options) == 20
+    # 聚合展开按钮 7 个（4 预埋组 + 3 智能组）
     expand_labels = [b.label for b in at.button if "展开" in b.label]
-    assert len(expand_labels) == 4
-    assert all(aid in " ".join(expand_labels) for aid in ("ALT-001", "ALT-002", "ALT-003", "ALT-005"))
+    assert len(expand_labels) == 7
+    joined = " ".join(expand_labels)
+    assert all(aid in joined for aid in ("ALT-001", "ALT-002", "ALT-003", "ALT-005"))
+    assert all(aid in joined for aid in ("ALT-007", "ALT-008", "ALT-014"))
+    assert any("相似明细" in label for label in expand_labels)
+    # 智能聚合覆盖标注（FR-403）
+    assert any("智能聚合覆盖 7/16" in c.value for c in at.caption)
 
 
 # ── 筛选 ↔ 统计联动（FR-101/102/103）──
@@ -79,7 +85,6 @@ def test_filter_high_updates_stats_and_list():
     at.run()
     assert _metrics(at) == {"告警总数": "3", "高风险": "3", "待研判": "3"}
     assert len(at.radio[1].options) == 3
-
 
 def test_filter_low_updates_stats():
     at = _fresh()
@@ -128,8 +133,8 @@ def test_triage_to_confirm_closure():
     # 结果分区渲染（FR-005）
     result_text = "\n".join(m.value for m in at.markdown)
     assert "行为定性" in result_text and "风险等级" in result_text
-    # 待研判 24 → 23（研判完成但未确认）
-    assert _metrics(at)["待研判"] == "23"
+    # 待研判 20 → 19（研判完成但未确认；004 智能聚合口径）
+    assert _metrics(at)["待研判"] == "19"
     # 确认按钮出现
     assert any("✅ 确认研判" in b.label for b in at.button)
     # 导出按钮出现（review 状态，FR-104/105）
@@ -215,6 +220,63 @@ def test_history_snapshot_keeps_attack_techniques(monkeypatch):
     history = at.session_state["triage_history"]
     assert history and history[-1]["attack_techniques"]
     assert history[-1]["attack_techniques"][0]["technique_id"] == "T1110"
+
+
+# ── 004：智能聚合条目与上下文丰富 ──
+
+
+def test_smart_group_expand_shows_similar_with_source_label():
+    """智能组展开：明细可见 + 来源标注「智能聚合（启发式）」（FR-404）。"""
+    at = _fresh()
+    _click_button(at, "🔽 展开 ALT-014 相似明细（2 条）")
+    text = _all_text(at)
+    assert "智能聚合（启发式）" in text
+    assert "ALT-013" in text and "ALT-015" in text
+    # 折叠恢复
+    _click_button(at, "🔼 折叠 ALT-014 相似明细")
+    assert not any("🔼 折叠 ALT-014" in b.label for b in at.button)
+
+
+def test_smart_group_members_researchable(monkeypatch):
+    """组内相似告警可单独查看并研判（FR-405：不强制合并）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    _click_button(at, "🔽 展开 ALT-014 相似明细（2 条）")
+    buttons = [b for b in at.button if b.label == "查看相似告警"]
+    assert len(buttons) == 2
+    buttons[0].click()
+    at.run()
+    detail = _all_text(at)
+    assert "ALT-013" in detail or "ALT-015" in detail
+
+
+def test_triage_shows_enrichment_section(monkeypatch):
+    """研判后结果区可展开上下文丰富（资产/历史/威胁情报，FR-408）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    at.radio[1].set_value("ALT-001")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    text = _all_text(at)
+    # 「上下文丰富」是 expander 标题（不在 markdown/caption），单独断言 label
+    assert any("上下文丰富" in e.label for e in at.get("expander"))
+    assert "来源：内置资产重要性表" in text
+    assert "关键" in text  # ALT-001 target 10.0.0.1 → critical
+    assert "目标资产为关键业务系统，需优先核查" in text  # Mock 注入的上下文证据
+
+
+def test_history_snapshot_keeps_enrichment(monkeypatch):
+    """历史快照携带 enrichment（FR-409）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    at.radio[1].set_value("ALT-001")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    history = at.session_state["triage_history"]
+    assert history[-1]["enrichment"]["asset_importance"] == "critical"
 
 
 # ── 非法注入不渲染（VS-05 场景 3，AppTest 层回归）──

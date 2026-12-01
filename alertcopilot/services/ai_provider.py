@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from .attack_map import normalize_techniques, suggest_for
+from .enrichment import derive_enrichment, threat_intel_label
 
 # ── 合法枚举（contracts/ai-provider.md §3）──
 VALID_DISPOSITIONS: Final = ("suspicious", "benign_likely", "insufficient_evidence")
@@ -119,6 +120,32 @@ def _mock_attack_techniques(scenario: object) -> list[dict]:
         }
         for technique in suggest_for(scenario)
     ]
+
+
+def _context_evidence(enrichment: dict) -> list[str]:
+    """由 enrichment 生成上下文派生证据条目（004 FR-408，可复现）。
+
+    规则固定（同一 enrichment 必得同样条目），供 Mock 在攻击类场景注入：
+    资产重要性 / 历史行为 / 威胁情报（unknown 时给中性说明，不伪造情报）。
+    """
+    items: list[str] = []
+    importance = enrichment.get("asset_importance")
+    if importance == "critical":
+        items.append("目标资产为关键业务系统，需优先核查")
+    elif importance == "important":
+        items.append("目标资产为重要业务系统")
+
+    activity = enrichment.get("historical_activity") or {}
+    count = activity.get("count") or 0
+    if count > 1:
+        items.append("该来源近期 {} 次触发告警，行为具有持续性".format(count))
+
+    threat = enrichment.get("threat_intel") or "unknown"
+    if threat == "unknown":
+        items.append("来源 IP 暂无已知威胁情报")
+    else:
+        items.append("来源 IP 为已知威胁来源（{}）".format(threat_intel_label(threat)))
+    return items
 
 
 def validate_triage_result(raw: dict, expected_alert_id: str) -> dict:
@@ -268,6 +295,13 @@ class MockProvider:
                 "recommendations": ["z"],
             }
         scenario = alert.get("scenario", "")
+        # 004：上下文派生证据（enrichment 由 run_triage 附加到入参副本；直调时退化仅当前告警）
+        enrichment = alert.get("enrichment") or derive_enrichment(alert, [alert])
+        context_evidence = (
+            _context_evidence(enrichment)
+            if scenario in ("ssh_bruteforce", "anomalous_login", "port_scan")
+            else []
+        )
         context = alert.get("context") or {}
         raw_log = alert.get("raw_log")
 
@@ -312,7 +346,8 @@ class MockProvider:
                     ),
                     "失败用户名: {}".format(context.get("user_name", "未知")),
                     "源地址: {}".format(alert.get("source_ip", "未知")),
-                ],
+                ]
+                + context_evidence,
                 "uncertainties": [
                     "无法确认失败尝试是否已导致成功登录（无登录成功记录）",
                     "缺少源 IP 威胁情报，无法评估来源信誉",
@@ -336,7 +371,8 @@ class MockProvider:
                     "登录地点与历史不一致: {}".format(context.get("geo", "未知")),
                     "登录设备与历史不一致: {}".format(context.get("device", "未知")),
                     "登录时间: {}（非历史活跃时段）".format(context.get("time_offset", "未知")),
-                ],
+                ]
+                + context_evidence,
                 "uncertainties": [
                     "无该用户历史登录基线，无法量化偏离程度",
                     "无法确认是否为用户本人临时异地/新设备登录",
@@ -366,7 +402,8 @@ class MockProvider:
                     "源地址: {}".format(alert.get("source_ip", "未知")),
                     "扫描端口范围: {}".format(port_str),
                     "时间窗: {} 分钟内".format(context.get("time_window_min", "未知")),
-                ],
+                ]
+                + context_evidence,
                 "uncertainties": [
                     "缺少目标资产清单，无法确认是否存在真实可利用的开放端口",
                     "无法判断扫描是否已转入利用阶段",

@@ -280,3 +280,83 @@ def test_history_snapshot_mapping_is_copy():
     entry = record_history_entry([], _alert("ALT-001"), result, TRIAGE_TIME)[0]
     result["attack_techniques"][0]["name"] = "MUTATED"
     assert entry["attack_techniques"][0]["name"] == "Brute Force"
+
+
+# ── 004 T412: 上下文丰富导出 / 历史（contracts/enrichment-display-export-history.md）──
+
+ENRICHMENT = {
+    "asset_importance": "critical",
+    "asset_importance_note": "",
+    "historical_activity": {
+        "count": 2,
+        "scope_minutes": 120,
+        "note": "来源近期 2 次告警（120 分钟窗口）",
+    },
+    "threat_intel": "repeated_ssh_source",
+}
+RESULT_WITH_ENRICHMENT = dict(RESULT_ALT001, enrichment=ENRICHMENT)
+
+
+def test_export_json_includes_enrichment():
+    """JSON 含 enrichment：字段完整（FR-409 / SC-404）。"""
+    parsed = json.loads(build_export_json(RESULT_WITH_ENRICHMENT))
+    assert parsed["enrichment"] == ENRICHMENT
+
+
+def test_export_json_without_enrichment_ok():
+    """旧结果（无 enrichment）导出成功且不补默认值（兼容）。"""
+    parsed = json.loads(build_export_json(RESULT_ALT001))
+    assert "enrichment" not in parsed
+
+
+def test_export_markdown_has_enrichment_section():
+    """MD 含「上下文丰富」分区与三字段（中文标签）。"""
+    text = build_export_markdown(RESULT_WITH_ENRICHMENT)
+    assert "## 上下文丰富" in text
+    assert "资产重要性：关键" in text
+    assert "来源近期 2 次告警" in text
+    assert "威胁情报：多次 SSH 失败来源" in text
+
+
+def test_export_markdown_unknown_threat_neutral():
+    """威胁情报 unknown → 中性说明（不伪造情报）。"""
+    result = dict(
+        RESULT_ALT001,
+        enrichment=dict(ENRICHMENT, threat_intel="unknown", asset_importance_note="未配置重要性"),
+    )
+    text = build_export_markdown(result)
+    assert "暂无已知威胁情报" in text
+    assert "未配置重要性" in text
+
+
+def test_export_markdown_without_enrichment_skips_section():
+    """无 enrichment 时不渲染该分区（旧结果兼容，不报错）。"""
+    text = build_export_markdown(RESULT_ALT001)
+    assert "## 上下文丰富" not in text
+
+
+def test_export_markdown_keeps_attack_section_with_enrichment():
+    """003 的 ATT&CK 分区与 004 上下文分区并存。"""
+    text = build_export_markdown(dict(RESULT_WITH_ENRICHMENT, attack_techniques=MAPPINGS))
+    assert "## ATT&CK 技术映射" in text
+    assert "## 上下文丰富" in text
+
+
+def test_history_snapshot_carries_enrichment():
+    """历史快照携带 enrichment（FR-409）。"""
+    entry = record_history_entry([], _alert("ALT-001"), RESULT_WITH_ENRICHMENT, TRIAGE_TIME)[0]
+    assert entry["enrichment"] == ENRICHMENT
+
+
+def test_history_snapshot_enrichment_is_copy():
+    """快照为深拷贝：修改结果 dict 的嵌套字段不影响历史（H-3 只读）。"""
+    result = dict(RESULT_ALT001, enrichment=json.loads(json.dumps(ENRICHMENT)))
+    entry = record_history_entry([], _alert("ALT-001"), result, TRIAGE_TIME)[0]
+    result["enrichment"]["historical_activity"]["count"] = 99
+    assert entry["enrichment"]["historical_activity"]["count"] == 2
+
+
+def test_history_snapshot_without_enrichment_no_key():
+    """旧结果无 enrichment → 快照不写该键（字段集合保持 003 口径）。"""
+    entry = record_history_entry([], _alert("ALT-001"), RESULT_ALT001, TRIAGE_TIME)[0]
+    assert "enrichment" not in entry

@@ -29,3 +29,8 @@
 4. 只输出 JSON，不要任何 Markdown 围栏、注释或额外文字。
 5. attack_techniques 为可选数组：仅在行为明确对应已知 ATT&CK 技术时输出（0~3 条）；
    良性行为（如常规登录）输出空数组 []，不得为凑数硬映射；不得编造不存在的技术 ID。
+6. 输入可能包含系统预先派生的 enrichment 区块，应作为研判依据并在 evidence 中引用（标注为上下文派生）：
+   - asset_importance：目标资产重要性（critical 关键 / important 重要 / normal 普通），用于判断处置优先级；
+   - historical_activity：同一来源近期告警计数，count 大于 1 说明该来源在持续活动；
+   - threat_intel：来源 IP 的已知威胁特征；值为 unknown 时表示暂无情报，
+     只能表述为「暂无已知威胁情报」，不得编造情报或据此提高风险等级。

@@ -26,6 +26,7 @@ from alertcopilot.services.alert_service import (
     transition,
 )
 from alertcopilot.services.attack_map import by_id
+from alertcopilot.services.enrichment import asset_importance_label, threat_intel_label
 from alertcopilot.services.exports import (
     DISPOSITION_LABELS,
     build_export_json,
@@ -38,6 +39,7 @@ from alertcopilot.services.grouping import (
     compute_summary,
 )
 from alertcopilot.services.history import record_history_entry, set_history_confirmed
+from alertcopilot.services.smart_grouping import build_smart_groups, merge_smart_groups
 
 DATA_PATH = "alertcopilot/data/alerts.json"
 # 中国股市配色不适用；此处按 SOC 常规语义配色（红=风险，绿=良性）
@@ -80,6 +82,12 @@ def _cached_groups(alerts: tuple) -> tuple:
     return entries, groups, invalid
 
 
+@st.cache_data(show_spinner=False)
+def _cached_smart_groups(alerts: tuple) -> tuple:
+    """启发式聚合缓存包装（004）：返回 (smart_groups, coverage)，纯函数可缓存。"""
+    return build_smart_groups(list(alerts))
+
+
 def init_session_state() -> None:
     """初始化会话状态（T011）。数据加载失败时抛 AlertDataError 由页面统一提示（FR-012）。"""
     if "alerts" not in st.session_state:
@@ -101,6 +109,9 @@ def init_session_state() -> None:
         st.session_state.expanded_groups = set()
     if "triage_history" not in st.session_state:
         st.session_state.triage_history = []
+    # 004 会话键（data-model §4）：智能组展开态（与 002 expanded_groups 并存）
+    if "expanded_smart_groups" not in st.session_state:
+        st.session_state.expanded_smart_groups = set()
 
 
 def current_alert() -> dict | None:
@@ -150,7 +161,11 @@ def render_filter() -> str:
 
 
 def _entry_label(entry: dict) -> str:
-    """展示条目标识：普通告警为告警名 · id；聚合条目为「主告警名 · master_id · +N 重复」（FR-108）。"""
+    """展示条目标识：智能组 / 预埋聚合组 / 普通告警（FR-404 / FR-108）。"""
+    if entry.get("group_kind") == "heuristic":
+        return "智能聚合 · {} · +{} 相似".format(
+            entry["master"]["alert_name"], entry["similar_count"]
+        )
     if "master" in entry:
         master = entry["master"]
         return "{} · {} · +{} 重复".format(
@@ -164,14 +179,17 @@ def _entry_alert_id(entry: dict) -> str:
     return entry["master"]["alert_id"] if "master" in entry else entry["alert_id"]
 
 
-def render_pipeline() -> tuple[list, dict]:
+def render_pipeline() -> tuple[list, dict, dict]:
     """渲染管线（顺序即契约）+ 顶部统计（FR-102/103）。
 
-    先聚合 → 再过滤 → 后统计；返回 (filtered, groups) 供列表/展开区消费。
+    先预埋聚合 → 再启发式聚合 → 合并条目 → 过滤 → 统计（004 contracts §0）；
+    返回 (filtered, groups, smart_coverage) 供列表/展开区/页脚消费。
     """
     alerts = st.session_state.alerts
     states = st.session_state.states
     entries, groups, invalid = _cached_groups(tuple(alerts))
+    smart_groups, coverage = _cached_smart_groups(tuple(alerts))
+    entries = merge_smart_groups(entries, list(smart_groups))
     severity_filter = render_filter()
     filtered = apply_filter(entries, severity_filter)
     summary = compute_summary(alerts, states, filtered)
@@ -183,7 +201,7 @@ def render_pipeline() -> tuple[list, dict]:
             "⚠️ 存在无效的 duplicate_of 引用（已按普通告警展示）："
             + ", ".join(sorted(invalid))
         )
-    return filtered, groups
+    return filtered, groups, coverage
 
 
 def render_alert_list(filtered: list, groups: dict) -> None:
@@ -254,46 +272,84 @@ def render_alert_list(filtered: list, groups: dict) -> None:
 
 
 def render_group_expanders(filtered: list, groups: dict) -> None:
-    """聚合条目展开/折叠（FR-109）+ 组内重复告警明细与「查看」入口（FR-110）。
+    """聚合条目展开/折叠：预埋组（002 FR-109/110）+ 智能组（004 FR-404/405）。
 
-    展开态由 session_state.expanded_groups（set[str]）持久；「展开/折叠」按钮切换即增删该 set。
-    明细行不作为单选 options（契约 §4）；「查看」入口仅切换 current_alert_id，MUST NOT 调 transition。
+    两路共用交互形态（展开/折叠 + 明细「查看」），仅来源标注与会话键不同：
+    预埋组用 `expanded_groups`、标注「重复告警」；智能组用 `expanded_smart_groups`、标注「智能聚合（启发式）」。
+    「查看」入口仅切换 current_alert_id，MUST NOT 调 transition（组内告警可单独研判）。
     """
-    states = st.session_state.states
     for entry in filtered:
         if "master" not in entry:
             continue
-        master_id = entry["master"]["alert_id"]
-        group = groups[master_id]
-        expanded = master_id in st.session_state.expanded_groups
-
-        if expanded:
-            if st.button(
-                f"🔼 折叠 {master_id} 重复明细", key=f"collapse_{master_id}"
-            ):
-                st.session_state.expanded_groups.discard(master_id)
-                st.rerun()
-            for dup in group.duplicates:
-                dup_id = dup["alert_id"]
-                dup_state = states.get(dup_id, PENDING)
-                dup_sev = dup["original_severity"]
-                dup_color = RISK_COLORS.get(dup_sev, "#757575")
-                st.markdown(
-                    f"**{dup['alert_name']}** · `{dup_id}` · {dup['event_time']} · "
-                    f"来源 {dup['source_ip']} · "
-                    f"风险 <span style='color:{dup_color}'>{dup_sev}</span> · "
-                    f"状态 **{STATUS_LABELS.get(dup_state, dup_state)}**"
-                )
-                if st.button("查看", key=f"view_dup_{dup_id}"):
-                    st.session_state.current_alert_id = dup_id
-                    st.rerun()
+        if entry.get("group_kind") == "heuristic":
+            _render_smart_group(entry)
         else:
-            if st.button(
-                f"🔽 展开 {master_id} 重复明细（{len(group.duplicates)} 条）",
-                key=f"expand_{master_id}",
-            ):
-                st.session_state.expanded_groups.add(master_id)
+            _render_prebuilt_group(entry, groups)
+
+
+def _render_detail_row(alert: dict, states: dict, prefix: str) -> None:
+    """组内明细行（ID / 时间 / 来源 / 风险 / 状态）+ 可选的来源前缀。"""
+    dup_state = states.get(alert["alert_id"], PENDING)
+    severity = alert["original_severity"]
+    color = RISK_COLORS.get(severity, "#757575")
+    st.markdown(
+        f"{prefix}**{alert['alert_name']}** · `{alert['alert_id']}` · {alert['event_time']} · "
+        f"来源 {alert['source_ip']} · "
+        f"风险 <span style='color:{color}'>{severity}</span> · "
+        f"状态 **{STATUS_LABELS.get(dup_state, dup_state)}**",
+        unsafe_allow_html=True,
+    )
+
+
+def _render_prebuilt_group(entry: dict, groups: dict) -> None:
+    """预埋聚合组（002 行为不变）：组内明细为重复告警（duplicate_of 指向主告警）。"""
+    states = st.session_state.states
+    master_id = entry["master"]["alert_id"]
+    group = groups[master_id]
+    expanded = master_id in st.session_state.expanded_groups
+
+    if expanded:
+        if st.button(f"🔼 折叠 {master_id} 重复明细", key=f"collapse_{master_id}"):
+            st.session_state.expanded_groups.discard(master_id)
+            st.rerun()
+        for dup in group.duplicates:
+            _render_detail_row(dup, states, prefix="")
+            if st.button("查看", key=f"view_dup_{dup['alert_id']}"):
+                st.session_state.current_alert_id = dup["alert_id"]
                 st.rerun()
+    else:
+        if st.button(
+            f"🔽 展开 {master_id} 重复明细（{len(group.duplicates)} 条）",
+            key=f"expand_{master_id}",
+        ):
+            st.session_state.expanded_groups.add(master_id)
+            st.rerun()
+
+
+def _render_smart_group(entry: dict) -> None:
+    """智能聚合组（004）：明细标注「智能聚合（启发式）」，与预埋组来源区分（R-406）。"""
+    states = st.session_state.states
+    master_id = entry["master"]["alert_id"]
+    similar = entry["similar_alerts"]
+    expanded = master_id in st.session_state.expanded_smart_groups
+
+    if expanded:
+        if st.button(f"🔼 折叠 {master_id} 相似明细", key=f"collapse_smart_{master_id}"):
+            st.session_state.expanded_smart_groups.discard(master_id)
+            st.rerun()
+        st.caption("🧠 智能聚合（启发式）：{}".format(entry.get("similarity_reason", "")))
+        for alert in similar:
+            _render_detail_row(alert, states, prefix="🧠 ")
+            if st.button("查看相似告警", key=f"view_similar_{alert['alert_id']}"):
+                st.session_state.current_alert_id = alert["alert_id"]
+                st.rerun()
+    else:
+        if st.button(
+            f"🔽 展开 {master_id} 相似明细（{len(similar)} 条）",
+            key=f"expand_smart_{master_id}",
+        ):
+            st.session_state.expanded_smart_groups.add(master_id)
+            st.rerun()
 
 
 def render_detail() -> None:
@@ -356,6 +412,30 @@ def render_attack_mapping(result: dict, alert: dict | None) -> None:
             )
             if catalog.get("url"):
                 st.markdown("官方参考：[{}]({})".format(catalog["url"], catalog["url"]))
+
+
+def render_enrichment(result: dict) -> None:
+    """上下文丰富展示（004 FR-408 / R-405）：展开式查看三类上下文来源，供分析师核对 AI 依据。
+
+    无 enrichment（001/002/003 旧结果）时不渲染区块；threat_intel 为 unknown 时给中性说明。
+    """
+    enrichment = result.get("enrichment") or {}
+    if not enrichment:
+        return
+    with st.expander("🧩 上下文丰富（资产 / 历史行为 / 威胁情报）"):
+        importance = enrichment.get("asset_importance", "normal")
+        note = enrichment.get("asset_importance_note") or ""
+        st.markdown(
+            "**资产重要性**：{}{}".format(
+                asset_importance_label(importance), "（{}）".format(note) if note else ""
+            )
+        )
+        activity = enrichment.get("historical_activity") or {}
+        st.markdown("**历史行为**：{}".format(activity.get("note") or "无历史数据"))
+        st.markdown(
+            "**威胁情报**：{}".format(threat_intel_label(enrichment.get("threat_intel", "unknown")))
+        )
+        st.caption("来源：内置资产重要性表 / 告警历史实时统计 / 内置威胁情报表（演示数据）")
 
 
 def render_export_buttons(alert_id: str, result: dict) -> None:
@@ -445,6 +525,9 @@ def render_triage_area() -> None:
         # 003：ATT&CK 映射卡片（有映射渲染徽章，未映射按场景占位）
         render_attack_mapping(result, alert)
 
+        # 004：上下文丰富（资产 / 历史行为 / 威胁情报；无 enrichment 时不渲染）
+        render_enrichment(result)
+
         with st.expander("📌 证据（直接可见）", expanded=True):
             for item in result["evidence"]:
                 st.markdown(f"- {item}")
@@ -507,7 +590,8 @@ def do_triage(alert: dict) -> None:
     try:
         st.session_state.states[alert_id] = transition(state, "start_triage")
         provider = create_provider()
-        result = run_triage(alert, provider)
+        # 004：传入全部告警供 enrichment 历史行为统计（同来源近期告警数）
+        result = run_triage(alert, provider, st.session_state.alerts)
         st.session_state.triage_results[alert_id] = result
         st.session_state.states[alert_id] = transition(ANALYZING, "triage_success")
         st.session_state.ai_error = None
@@ -550,7 +634,7 @@ def main() -> None:
         st.stop()
 
     render_header()
-    filtered, groups = render_pipeline()
+    filtered, groups, coverage = render_pipeline()
 
     left, right = st.columns([1, 1.4])
     with left:
@@ -560,9 +644,10 @@ def main() -> None:
         render_triage_area()
         render_history_panel()
 
-    # 页脚：样本基线说明（FR-103）
+    # 页脚：样本基线说明（FR-103）+ 智能聚合覆盖（004 FR-403）
     st.caption(
         "📊 统计口径：告警总数为过滤后列表条目数（聚合条目计 1）；当前样本基线为原始 30 条告警。"
+        "智能聚合覆盖 {grouped}/{considered} 条（启发式，与预埋重复组并存）。".format(**coverage)
     )
 
 

@@ -11,6 +11,8 @@ H-3 历史只读（界面操作不得直接改条目，confirmed 同步由状态
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 SNAPSHOT_FIELDS = (
     "alert_id",
     "alert_name",
@@ -39,6 +41,9 @@ def record_history_entry(
     entry["summary"] = result.get("summary")
     # 映射快照逐条复制，避免历史条目与结果 dict 共享可变引用（H-3 只读）
     entry["attack_techniques"] = [dict(item) for item in result.get("attack_techniques") or []]
+    # 004：enrichment 为可选字段——存在才记录（旧结果无字段则不写，兼容 001/002/003 历史）
+    if result.get("enrichment"):
+        entry["enrichment"] = deepcopy(result["enrichment"])
     entry["confirmed"] = False
     entry["triage_time"] = triage_time
     return [*history, entry]
