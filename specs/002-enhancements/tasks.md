@@ -50,19 +50,19 @@ description: "Task list for AlertCopilot 002 P1 增强 + 重复告警聚合压�
 
 ### Tests first
 
-- [ ] T104 [P] [export-history] 单测：`tests/test_exports_history.py` — `build_export_json`（json.loads 成功 / 8 字段齐全 / ensure_ascii=False 中文不转义）+ `build_export_markdown`（8 字段名与值全含 / 列表字段逐项），契约 §1 用例表
+- [x] T104 [P] [export-history] 单测：`tests/test_exports_history.py` — `build_export_json`（json.loads 成功 / 8 字段齐全 / ensure_ascii=False 中文不转义）+ `build_export_markdown`（8 字段名与值全含 / 列表字段逐项），契约 §1 用例表
 
 ### Implementation
 
-- [ ] T105 [export-history] 实现 `alertcopilot/services/exports.py`：`build_export_json(result)`（`json.dumps(result, ensure_ascii=False, indent=2)`）+ `build_export_markdown(result)`（手写 Markdown 分区：alert_id/disposition/risk_level/attack_type/summary/evidence/uncertainties/recommendations，列表字段逐项）
+- [x] T105 [export-history] 实现 `alertcopilot/services/exports.py`：`build_export_json(result)`（`json.dumps(result, ensure_ascii=False, indent=2)`）+ `build_export_markdown(result)`（手写 Markdown 分区：alert_id/disposition/risk_level/attack_type/summary/evidence/uncertainties/recommendations，列表字段逐项）
 
 ### Tests second
 
-- [ ] T106 [P] [export-history] 单测：`tests/test_exports_history.py` — `record_history_entry`（追加顺序 [A,B] / 重复研判追加不覆盖 H-1 / 快照字段完整含 confirmed=False）+ `set_history_confirmed`（匹配最新条目置 True H-2 / 无匹配条目幂等），契约 §2 用例表
+- [x] T106 [P] [export-history] 单测：`tests/test_exports_history.py` — `record_history_entry`（追加顺序 [A,B] / 重复研判追加不覆盖 H-1 / 快照字段完整含 confirmed=False）+ `set_history_confirmed`（匹配最新条目置 True H-2 / 无匹配条目幂等），契约 §2 用例表
 
 ### Implementation
 
-- [ ] T107 [export-history] 实现 `alertcopilot/services/history.py`：`record_history_entry(history, alert, result, triage_time) -> list`（追加快照：alert_id/alert_name/event_time/disposition/risk_level/attack_type/summary/confirmed=False/triage_time）+ `set_history_confirmed(history, alert_id) -> list`（最新条目置 True）；纯函数输入列表返回新列表
+- [x] T107 [export-history] 实现 `alertcopilot/services/history.py`：`record_history_entry(history, alert, result, triage_time) -> list`（追加快照：alert_id/alert_name/event_time/disposition/risk_level/attack_type/summary/confirmed=False/triage_time）+ `set_history_confirmed(history, alert_id) -> list`（最新条目置 True）；纯函数输入列表返回新列表
 
 **Checkpoint**: 导出/历史纯函数全绿——文件内容与快照逻辑就绪 ✅
 
