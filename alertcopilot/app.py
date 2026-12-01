@@ -25,6 +25,7 @@ from alertcopilot.services.alert_service import (
     new_state_map,
     transition,
 )
+from alertcopilot.services.attack_map import by_id
 from alertcopilot.services.exports import (
     DISPOSITION_LABELS,
     build_export_json,
@@ -41,6 +42,16 @@ from alertcopilot.services.history import record_history_entry, set_history_conf
 DATA_PATH = "alertcopilot/data/alerts.json"
 # 中国股市配色不适用；此处按 SOC 常规语义配色（红=风险，绿=良性）
 RISK_COLORS = {"HIGH": "#d32f2f", "MEDIUM": "#f57c00", "LOW": "#2e7d32", "UNKNOWN": "#757575"}
+
+# ATT&CK 映射置信度展示名（003 / R-304：模型自评，独立于 risk_level）
+CONFIDENCE_LABELS = {"high": "高", "medium": "中", "low": "低"}
+
+# 未映射占位说明（按场景区分，spec Edge Case / FR-307）
+MAPPING_PLACEHOLDERS = {
+    "normal_login": "良性行为，不映射攻击技术。",
+    "duplicate": "重复告警不单独映射技术——请参考聚合组主告警的映射结果。",
+}
+MAPPING_PLACEHOLDER_DEFAULT = "未匹配到已知 ATT&CK 技术。"
 
 # 筛选器展示名（与 VALID_FILTERS 一一对应，FR-101）
 FILTER_LABELS = {"all": "全部", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW"}
@@ -218,8 +229,9 @@ def render_alert_list(filtered: list, groups: dict) -> None:
     labels_by_id = {aid: line for aid, line in items}
 
     # 动态状态行独立渲染（与 radio widget 解耦，widget 保持稳定）
+    # 含 <span> 着色 → 必须 unsafe_allow_html=True（否则标签按字面文本展示，003 冒烟截图发现）
     if status_rows:
-        st.markdown("\n\n".join(status_rows))
+        st.markdown("\n\n".join(status_rows), unsafe_allow_html=True)
 
     # 告警选择器：固定 key + on_change 写入 current_alert_id。
     # 用回调而非渲染后赋值——否则历史回跳/组内「查看」按钮设置的 current_alert_id
@@ -310,6 +322,42 @@ def render_detail() -> None:
         st.caption("（无上下文）")
 
 
+def render_attack_mapping(result: dict, alert: dict | None) -> None:
+    """ATT&CK 技术映射卡片（003 FR-306/FR-307）。
+
+    有映射：每条渲染「技术 ID 徽章 · 战术 · 名称 · 置信度」+ 展开式技术说明与官方链接。
+    无映射：按场景显示占位说明，不渲染空卡片（FR-307）。
+    字段读取用 `result.get(...) or []`（兼容 001/002 旧结果，FR-302）。
+    """
+    st.markdown("**🎯 ATT&CK 技术映射**")
+    techniques = result.get("attack_techniques") or []
+    if not techniques:
+        scenario = (alert or {}).get("scenario", "")
+        st.caption(MAPPING_PLACEHOLDERS.get(scenario, MAPPING_PLACEHOLDER_DEFAULT))
+        return
+
+    for technique in techniques:
+        technique_id = technique.get("technique_id", "")
+        catalog = by_id(technique_id) or {}
+        name = technique.get("name") or catalog.get("name", "")
+        tactic = technique.get("tactic") or catalog.get("tactic", "")
+        confidence = technique.get("confidence", "")
+        st.markdown(
+            "`{}` · **{}** · {} · 置信度 `{}`".format(
+                technique_id, name, tactic, CONFIDENCE_LABELS.get(confidence, confidence)
+            )
+        )
+        # 展开式单步查看说明（R-306 / SC-306：不新增页面，操作路径不增深）
+        with st.expander("📖 技术说明 · {}".format(technique_id)):
+            st.markdown(
+                technique.get("description")
+                or catalog.get("description")
+                or "（暂无技术说明）"
+            )
+            if catalog.get("url"):
+                st.markdown("官方参考：[{}]({})".format(catalog["url"], catalog["url"]))
+
+
 def render_export_buttons(alert_id: str, result: dict) -> None:
     """导出入口（FR-104/105）：JSON + Markdown 两个下载按钮，零写盘（浏览器端下载）。"""
     st.markdown("**📤 导出研判结果**")
@@ -393,6 +441,9 @@ def render_triage_area() -> None:
         cols[1].markdown(f"**风险等级**：<span style='color:{color}'>{risk}</span>", unsafe_allow_html=True)
         cols[2].markdown(f"**攻击类型**：{result['attack_type']}")
         cols[3].markdown(f"**结论**：{result['summary']}")
+
+        # 003：ATT&CK 映射卡片（有映射渲染徽章，未映射按场景占位）
+        render_attack_mapping(result, alert)
 
         with st.expander("📌 证据（直接可见）", expanded=True):
             for item in result["evidence"]:

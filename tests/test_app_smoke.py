@@ -48,6 +48,11 @@ def _click_button(at: AppTest, label: str) -> None:
     at.run()
 
 
+def _all_text(at: AppTest) -> str:
+    """页面可读文本：markdown + caption（st.caption 不进 at.markdown，需单独收集）。"""
+    return "\n".join([m.value for m in at.markdown] + [c.value for c in at.caption])
+
+
 # ── 初始渲染 ──
 
 
@@ -159,6 +164,57 @@ def test_history_click_switches_back():
     at.run()
     detail_text = "\n".join(m.value for m in at.markdown)
     assert "ALT-003" in detail_text
+
+
+# ── 003：ATT&CK 映射卡片渲染（FR-306/FR-307）──
+
+
+def test_triage_shows_attack_mapping_card(monkeypatch):
+    """ssh 场景研判后：映射卡片显示技术 ID / 战术 / 名称 / 置信度 + 可展开说明。
+
+    强制 mock 模式：映射由固定场景生成，避免真实模型输出波动导致断言不稳定。
+    """
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    at.radio[1].set_value("ALT-003")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    text = _all_text(at)
+    assert "ATT&CK 技术映射" in text
+    assert "T1110" in text and "T1110.001" in text
+    assert "Credential Access" in text
+    assert "Brute Force" in text
+    # 技术说明展开入口（操作路径单步，SC-306）
+    assert "技术说明 · T1110.001" in text or any(
+        "技术说明" in e.label for e in at.get("expander")
+    )
+
+
+def test_triage_normal_login_shows_benign_placeholder(monkeypatch):
+    """良性场景无映射：显示专用占位说明，不渲染空卡片（FR-307）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    at.radio[1].set_value("ALT-017")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    text = _all_text(at)
+    assert "良性行为，不映射攻击技术" in text
+    assert "T1110" not in text
+
+
+def test_history_snapshot_keeps_attack_techniques(monkeypatch):
+    """历史快照携带映射字段（FR-308）：研判后可读且非空。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    at.radio[1].set_value("ALT-003")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    history = at.session_state["triage_history"]
+    assert history and history[-1]["attack_techniques"]
+    assert history[-1]["attack_techniques"][0]["technique_id"] == "T1110"
 
 
 # ── 非法注入不渲染（VS-05 场景 3，AppTest 层回归）──

@@ -25,10 +25,11 @@ SNAPSHOT_FIELDS = (
 def record_history_entry(
     history: list[dict], alert: dict, result: dict, triage_time: str
 ) -> list[dict]:
-    """研判成功后追加一条历史快照（契约 §2 表 1）。
+    """研判成功后追加一条历史快照（契约 §2 表 1 + 003 §3.1）。
 
     快照字段：alert_id / alert_name / event_time / disposition / risk_level /
-    attack_type / summary / confirmed=False / triage_time（YYYY-MM-DD HH:MM:SS）。
+    attack_type / summary / confirmed=False / triage_time（YYYY-MM-DD HH:MM:SS）/
+    attack_techniques（可选的映射只读快照，缺失时记 []，FR-308）。
     返回新列表；原列表不变（纯函数）。
     """
     entry = {field: alert.get(field) for field in SNAPSHOT_FIELDS}
@@ -36,6 +37,8 @@ def record_history_entry(
     entry["risk_level"] = result.get("risk_level")
     entry["attack_type"] = result.get("attack_type")
     entry["summary"] = result.get("summary")
+    # 映射快照逐条复制，避免历史条目与结果 dict 共享可变引用（H-3 只读）
+    entry["attack_techniques"] = [dict(item) for item in result.get("attack_techniques") or []]
     entry["confirmed"] = False
     entry["triage_time"] = triage_time
     return [*history, entry]

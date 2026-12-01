@@ -137,7 +137,7 @@ def test_history_append_order():
 
 
 def test_history_snapshot_fields():
-    """快照字段完整：9 字段含 confirmed=False 与 triage_time（契约用例）。"""
+    """快照字段完整：9 字段含 confirmed=False / triage_time / attack_techniques（003 追加）。"""
     entry = record_history_entry([], _alert("ALT-001"), RESULT_ALT001, TRIAGE_TIME)[0]
     assert set(entry.keys()) == {
         "alert_id",
@@ -149,12 +149,15 @@ def test_history_snapshot_fields():
         "summary",
         "confirmed",
         "triage_time",
+        "attack_techniques",
     }
     assert entry["confirmed"] is False
     assert entry["triage_time"] == TRIAGE_TIME
     assert entry["alert_name"] == "SSH 暴力破解"
     assert entry["disposition"] == "suspicious"
     assert entry["risk_level"] == "MEDIUM"
+    # 无映射结果（001/002 旧结果）按空数组记录（R-307 兼容）
+    assert entry["attack_techniques"] == []
 
 
 def test_history_duplicate_triage_appends():
@@ -198,3 +201,82 @@ def test_set_history_confirmed_pure_function():
     h = record_history_entry([], _alert("ALT-001"), RESULT_ALT001, TRIAGE_TIME)
     set_history_confirmed(h, "ALT-001")
     assert h[0]["confirmed"] is False
+
+
+# ── 003 T312/T313: 导出携带 ATT&CK 映射（contracts/attack-map-display-export-history.md §2）──
+
+MAPPINGS = [
+    {
+        "technique_id": "T1110",
+        "tactic": "Credential Access",
+        "name": "Brute Force",
+        "confidence": "high",
+        "description": "反复尝试口令获取访问权限",
+    },
+    {
+        "technique_id": "T1110.001",
+        "tactic": "Credential Access",
+        "name": "Password Guessing",
+        "confidence": "high",
+        "description": "逐个猜测弱口令",
+    },
+]
+RESULT_WITH_MAPPING = dict(RESULT_ALT001, attack_techniques=MAPPINGS)
+
+
+def test_export_json_includes_attack_techniques():
+    """JSON 含映射：字段完整且与结果同值（契约 §2 用例表 + SC-304）。"""
+    parsed = json.loads(build_export_json(RESULT_WITH_MAPPING))
+    assert parsed["attack_techniques"] == MAPPINGS
+
+
+def test_export_json_without_mapping_field_ok():
+    """旧结果（无字段）导出成功且不补默认值（R-307 兼容）。"""
+    parsed = json.loads(build_export_json(RESULT_ALT001))
+    assert "attack_techniques" not in parsed
+
+
+def test_export_markdown_has_attack_section():
+    """MD 含映射：新增分区 + 每条技术明细（ID/战术/名称/置信度/说明）。"""
+    text = build_export_markdown(RESULT_WITH_MAPPING)
+    assert "## ATT&CK 技术映射" in text
+    for mapping in MAPPINGS:
+        assert mapping["technique_id"] in text
+        assert mapping["name"] in text
+        assert mapping["description"] in text
+    assert "Credential Access" in text
+    assert "置信度 高" in text
+
+
+def test_export_markdown_without_mapping_shows_placeholder():
+    """MD 无映射：分区显示占位说明（契约用例）。"""
+    text = build_export_markdown(RESULT_ALT001)
+    assert "## ATT&CK 技术映射" in text
+    assert "未匹配到已知 ATT&CK 技术" in text
+
+
+def test_export_markdown_empty_mapping_list_placeholder():
+    """空数组（良性场景）同样占位，不渲染空列表。"""
+    text = build_export_markdown(dict(RESULT_ALT001, attack_techniques=[]))
+    assert "未匹配到已知 ATT&CK 技术" in text
+
+
+def test_export_markdown_keeps_existing_sections():
+    """既有 8 字段分区保持原样（向后兼容 002 导出格式）。"""
+    text = build_export_markdown(RESULT_WITH_MAPPING)
+    for title in ("告警 ID", "行为定性", "风险等级", "攻击类型", "结论摘要", "证据（直接可见）"):
+        assert "## {}".format(title) in text
+
+
+def test_history_snapshot_carries_attack_techniques():
+    """历史快照携带映射（FR-308 / 契约 §3.1）。"""
+    entry = record_history_entry([], _alert("ALT-001"), RESULT_WITH_MAPPING, TRIAGE_TIME)[0]
+    assert entry["attack_techniques"] == MAPPINGS
+
+
+def test_history_snapshot_mapping_is_copy():
+    """快照中的映射为副本：修改结果 dict 不影响历史（H-3 只读）。"""
+    result = dict(RESULT_ALT001, attack_techniques=[dict(MAPPINGS[0])])
+    entry = record_history_entry([], _alert("ALT-001"), result, TRIAGE_TIME)[0]
+    result["attack_techniques"][0]["name"] = "MUTATED"
+    assert entry["attack_techniques"][0]["name"] == "Brute Force"
