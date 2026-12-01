@@ -1,0 +1,564 @@
+{
+  "version": 1,
+  "generated_by": "scripts/generate_alerts.py",
+  "generated_at": "2026-12-01T16:09:36+08:00",
+  "data_source": "simulated",
+  "alerts": [
+    {
+      "alert_id": "ALT-001",
+      "alert_name": "SSH 暴力破解",
+      "event_time": "2026-12-01 15:53:36",
+      "source_ip": "203.0.113.8",
+      "target_ip": "10.0.0.1",
+      "asset_name": "10.0.0.1",
+      "rule_name": "SSH Brute Force Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ssh: authentication failed for root from 203.0.113.8 (port 22)",
+      "context": {
+        "failed_count": 8,
+        "time_window_min": 8,
+        "user_name": "root"
+      },
+      "scenario": "ssh_bruteforce"
+    },
+    {
+      "alert_id": "ALT-002",
+      "alert_name": "SSH 暴力破解",
+      "event_time": "2026-12-01 15:30:36",
+      "source_ip": "203.0.113.9",
+      "target_ip": "10.0.0.1",
+      "asset_name": "10.0.0.1",
+      "rule_name": "SSH Brute Force Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ssh: authentication failed for root from 203.0.113.9 (port 22)",
+      "context": {
+        "failed_count": 8,
+        "time_window_min": 30,
+        "user_name": "root"
+      },
+      "scenario": "ssh_bruteforce"
+    },
+    {
+      "alert_id": "ALT-003",
+      "alert_name": "SSH 暴力破解",
+      "event_time": "2026-12-01 15:53:36",
+      "source_ip": "203.0.113.28",
+      "target_ip": "10.0.0.1",
+      "asset_name": "10.0.0.1",
+      "rule_name": "SSH Brute Force Detection",
+      "original_severity": "HIGH",
+      "raw_log": "ssh: authentication failed for root from 203.0.113.28 (port 22)",
+      "context": {
+        "failed_count": 12,
+        "time_window_min": 3,
+        "user_name": "root"
+      },
+      "scenario": "ssh_bruteforce"
+    },
+    {
+      "alert_id": "ALT-004",
+      "alert_name": "SSH 暴力破解",
+      "event_time": "2026-12-01 15:22:36",
+      "source_ip": "203.0.113.33",
+      "target_ip": "10.0.0.5",
+      "asset_name": "10.0.0.5",
+      "rule_name": "SSH Brute Force Detection",
+      "original_severity": "HIGH",
+      "raw_log": "ssh: authentication failed for root from 203.0.113.33 (port 22)",
+      "context": {
+        "failed_count": 12,
+        "time_window_min": 30,
+        "user_name": "root"
+      },
+      "scenario": "ssh_bruteforce"
+    },
+    {
+      "alert_id": "ALT-005",
+      "alert_name": "SSH 暴力破解",
+      "event_time": "2026-12-01 15:50:36",
+      "source_ip": "203.0.113.35",
+      "target_ip": "10.0.0.4",
+      "asset_name": "10.0.0.4",
+      "rule_name": "SSH Brute Force Detection",
+      "original_severity": "HIGH",
+      "raw_log": "ssh: authentication failed for zhang.wei from 203.0.113.35 (port 22)",
+      "context": {
+        "failed_count": 18,
+        "time_window_min": 15,
+        "user_name": "zhang.wei"
+      },
+      "scenario": "ssh_bruteforce"
+    },
+    {
+      "alert_id": "ALT-006",
+      "alert_name": "SSH 暴力破解",
+      "event_time": "2026-12-01 15:50:36",
+      "source_ip": "203.0.113.1",
+      "target_ip": "10.0.0.2",
+      "asset_name": "10.0.0.2",
+      "rule_name": "SSH Brute Force Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ssh: authentication failed for admin_demo from 203.0.113.1 (port 22)",
+      "context": {
+        "failed_count": 8,
+        "time_window_min": 15,
+        "user_name": "admin_demo"
+      },
+      "scenario": "ssh_bruteforce"
+    },
+    {
+      "alert_id": "ALT-007",
+      "alert_name": "异常登录",
+      "event_time": "2026-12-01 16:01:36",
+      "source_ip": "203.0.113.17",
+      "target_ip": "10.0.0.3",
+      "asset_name": "10.0.0.3",
+      "rule_name": "Anomalous Login Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "login: user li.na authenticated from 203.0.113.17 (unusual geo-location)",
+      "context": {
+        "user_name": "li.na",
+        "usual_geo": "上海",
+        "login_geo": "未知",
+        "device_new": true
+      },
+      "scenario": "anomalous_login"
+    },
+    {
+      "alert_id": "ALT-008",
+      "alert_name": "异常登录",
+      "event_time": "2026-12-01 15:29:36",
+      "source_ip": "203.0.113.38",
+      "target_ip": "10.0.0.3",
+      "asset_name": "10.0.0.3",
+      "rule_name": "Anomalous Login Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "login: user wang.fang authenticated from 203.0.113.38 (unusual geo-location)",
+      "context": {
+        "user_name": "wang.fang",
+        "usual_geo": "南京",
+        "login_geo": "海外",
+        "device_new": false
+      },
+      "scenario": "anomalous_login"
+    },
+    {
+      "alert_id": "ALT-009",
+      "alert_name": "异常登录",
+      "event_time": "2026-12-01 16:02:36",
+      "source_ip": "203.0.113.14",
+      "target_ip": "10.0.0.4",
+      "asset_name": "10.0.0.4",
+      "rule_name": "Anomalous Login Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "login: user admin_demo authenticated from 203.0.113.14 (unusual geo-location)",
+      "context": {
+        "user_name": "admin_demo",
+        "usual_geo": "北京",
+        "login_geo": "未知",
+        "device_new": false
+      },
+      "scenario": "anomalous_login"
+    },
+    {
+      "alert_id": "ALT-010",
+      "alert_name": "异常登录",
+      "event_time": "2026-12-01 16:05:36",
+      "source_ip": "203.0.113.17",
+      "target_ip": "10.0.0.1",
+      "asset_name": "10.0.0.1",
+      "rule_name": "Anomalous Login Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "login: user admin_demo authenticated from 203.0.113.17 (unusual geo-location)",
+      "context": {
+        "user_name": "admin_demo",
+        "usual_geo": "北京",
+        "login_geo": "海外",
+        "device_new": false
+      },
+      "scenario": "anomalous_login"
+    },
+    {
+      "alert_id": "ALT-011",
+      "alert_name": "异常登录",
+      "event_time": "2026-12-01 16:01:36",
+      "source_ip": "203.0.113.38",
+      "target_ip": "10.0.0.2",
+      "asset_name": "10.0.0.2",
+      "rule_name": "Anomalous Login Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "login: user zhang.wei authenticated from 203.0.113.38 (unusual geo-location)",
+      "context": {
+        "user_name": "zhang.wei",
+        "usual_geo": "南京",
+        "login_geo": "未知",
+        "device_new": false
+      },
+      "scenario": "anomalous_login"
+    },
+    {
+      "alert_id": "ALT-012",
+      "alert_name": "端口扫描",
+      "event_time": "2026-12-01 15:48:36",
+      "source_ip": "203.0.113.6",
+      "target_ip": "10.0.0.2",
+      "asset_name": "10.0.0.2",
+      "rule_name": "Port Scan Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ids: TCP SYN scan detected from 203.0.113.6 targeting ports 443,80,8080,22,3389",
+      "context": {
+        "ports_scanned": [
+          443,
+          80,
+          8080,
+          22,
+          3389
+        ],
+        "syn_count": 550,
+        "time_window_min": 5
+      },
+      "scenario": "port_scan"
+    },
+    {
+      "alert_id": "ALT-013",
+      "alert_name": "端口扫描",
+      "event_time": "2026-12-01 15:42:36",
+      "source_ip": "203.0.113.4",
+      "target_ip": "10.0.0.2",
+      "asset_name": "10.0.0.2",
+      "rule_name": "Port Scan Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ids: TCP SYN scan detected from 203.0.113.4 targeting ports 3306,443,3389,80,6379,8080",
+      "context": {
+        "ports_scanned": [
+          3306,
+          443,
+          3389,
+          80,
+          6379,
+          8080
+        ],
+        "syn_count": 1773,
+        "time_window_min": 1
+      },
+      "scenario": "port_scan"
+    },
+    {
+      "alert_id": "ALT-014",
+      "alert_name": "端口扫描",
+      "event_time": "2026-12-01 15:40:36",
+      "source_ip": "203.0.113.4",
+      "target_ip": "10.0.0.1",
+      "asset_name": "10.0.0.1",
+      "rule_name": "Port Scan Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ids: TCP SYN scan detected from 203.0.113.4 targeting ports 3306,443,22,80,6379",
+      "context": {
+        "ports_scanned": [
+          3306,
+          443,
+          22,
+          80,
+          6379
+        ],
+        "syn_count": 1670,
+        "time_window_min": 2
+      },
+      "scenario": "port_scan"
+    },
+    {
+      "alert_id": "ALT-015",
+      "alert_name": "端口扫描",
+      "event_time": "2026-12-01 15:45:36",
+      "source_ip": "203.0.113.4",
+      "target_ip": "10.0.0.4",
+      "asset_name": "10.0.0.4",
+      "rule_name": "Port Scan Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ids: TCP SYN scan detected from 203.0.113.4 targeting ports 6379,3306,80,443,22,8080",
+      "context": {
+        "ports_scanned": [
+          6379,
+          3306,
+          80,
+          443,
+          22,
+          8080
+        ],
+        "syn_count": 1349,
+        "time_window_min": 5
+      },
+      "scenario": "port_scan"
+    },
+    {
+      "alert_id": "ALT-016",
+      "alert_name": "端口扫描",
+      "event_time": "2026-12-01 16:06:36",
+      "source_ip": "203.0.113.5",
+      "target_ip": "10.0.0.5",
+      "asset_name": "10.0.0.5",
+      "rule_name": "Port Scan Detection",
+      "original_severity": "MEDIUM",
+      "raw_log": "ids: TCP SYN scan detected from 203.0.113.5 targeting ports 3389,3306,443,80,22,6379",
+      "context": {
+        "ports_scanned": [
+          3389,
+          3306,
+          443,
+          80,
+          22,
+          6379
+        ],
+        "syn_count": 1747,
+        "time_window_min": 1
+      },
+      "scenario": "port_scan"
+    },
+    {
+      "alert_id": "ALT-017",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 10:50:36",
+      "source_ip": "10.0.0.27",
+      "target_ip": "10.0.0.2",
+      "asset_name": "10.0.0.2",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user zhang.wei authenticated successfully from 10.0.0.2 via SSO",
+      "context": {
+        "user_name": "zhang.wei",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-018",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 09:24:36",
+      "source_ip": "10.0.0.18",
+      "target_ip": "10.0.0.5",
+      "asset_name": "10.0.0.5",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user chen.jun authenticated successfully from 10.0.0.5 via SSO",
+      "context": {
+        "user_name": "chen.jun",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-019",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 16:16:36",
+      "source_ip": "10.0.0.23",
+      "target_ip": "10.0.0.4",
+      "asset_name": "10.0.0.4",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user admin_demo authenticated successfully from 10.0.0.4 via SSO",
+      "context": {
+        "user_name": "admin_demo",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-020",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 16:48:36",
+      "source_ip": "10.0.0.14",
+      "target_ip": "10.0.0.1",
+      "asset_name": "10.0.0.1",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user zhang.wei authenticated successfully from 10.0.0.1 via SSO",
+      "context": {
+        "user_name": "zhang.wei",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-021",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 09:18:36",
+      "source_ip": "10.0.0.19",
+      "target_ip": "10.0.0.3",
+      "asset_name": "10.0.0.3",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user ops_robot authenticated successfully from 10.0.0.3 via SSO",
+      "context": {
+        "user_name": "ops_robot",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-022",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 09:46:36",
+      "source_ip": "10.0.0.29",
+      "target_ip": "10.0.0.4",
+      "asset_name": "10.0.0.4",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user li.na authenticated successfully from 10.0.0.4 via SSO",
+      "context": {
+        "user_name": "li.na",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-023",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 10:32:36",
+      "source_ip": "10.0.0.9",
+      "target_ip": "10.0.0.5",
+      "asset_name": "10.0.0.5",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user wang.fang authenticated successfully from 10.0.0.5 via SSO",
+      "context": {
+        "user_name": "wang.fang",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-024",
+      "alert_name": "正常登录",
+      "event_time": "2026-12-01 16:38:36",
+      "source_ip": "10.0.0.12",
+      "target_ip": "10.0.0.3",
+      "asset_name": "10.0.0.3",
+      "rule_name": "Successful Login",
+      "original_severity": "LOW",
+      "raw_log": "login: user ops_robot authenticated successfully from 10.0.0.3 via SSO",
+      "context": {
+        "user_name": "ops_robot",
+        "auth_method": "SSO",
+        "device_known": true,
+        "business_hour": true
+      },
+      "scenario": "normal_login"
+    },
+    {
+      "alert_id": "ALT-025",
+      "alert_name": "重复告警（SSH Bruteforce Variant）",
+      "event_time": "2026-12-01 15:56:36",
+      "source_ip": "203.0.113.3",
+      "target_ip": "10.0.0.3",
+      "asset_name": "10.0.0.3",
+      "rule_name": "SSH Bruteforce Variant",
+      "original_severity": "MEDIUM",
+      "raw_log": "SSH Bruteforce Variant: repeated authentication failure for li.na from 203.0.113.3",
+      "context": {
+        "user_name": "li.na",
+        "duplicate_of": "ALT-005",
+        "failed_count": 5
+      },
+      "scenario": "duplicate"
+    },
+    {
+      "alert_id": "ALT-026",
+      "alert_name": "重复告警（Account Password Spray）",
+      "event_time": "2026-12-01 15:54:36",
+      "source_ip": "203.0.113.8",
+      "target_ip": "10.0.0.1",
+      "asset_name": "10.0.0.1",
+      "rule_name": "Account Password Spray",
+      "original_severity": "LOW",
+      "raw_log": "Account Password Spray: repeated authentication failure for zhang.wei from 203.0.113.8",
+      "context": {
+        "user_name": "zhang.wei",
+        "duplicate_of": "ALT-002",
+        "failed_count": 3
+      },
+      "scenario": "duplicate"
+    },
+    {
+      "alert_id": "ALT-027",
+      "alert_name": "重复告警（Web Login Bruteforce）",
+      "event_time": "2026-12-01 15:57:36",
+      "source_ip": "203.0.113.4",
+      "target_ip": "10.0.0.5",
+      "asset_name": "10.0.0.5",
+      "rule_name": "Web Login Bruteforce",
+      "original_severity": "LOW",
+      "raw_log": "Web Login Bruteforce: repeated authentication failure for zhang.wei from 203.0.113.4",
+      "context": {
+        "user_name": "zhang.wei",
+        "duplicate_of": "ALT-001",
+        "failed_count": 9
+      },
+      "scenario": "duplicate"
+    },
+    {
+      "alert_id": "ALT-028",
+      "alert_name": "重复告警（Account Password Spray）",
+      "event_time": "2026-12-01 16:00:36",
+      "source_ip": "203.0.113.3",
+      "target_ip": "10.0.0.2",
+      "asset_name": "10.0.0.2",
+      "rule_name": "Account Password Spray",
+      "original_severity": "MEDIUM",
+      "raw_log": "Account Password Spray: repeated authentication failure for ops_robot from 203.0.113.3",
+      "context": {
+        "user_name": "ops_robot",
+        "duplicate_of": "ALT-003",
+        "failed_count": 7
+      },
+      "scenario": "duplicate"
+    },
+    {
+      "alert_id": "ALT-029",
+      "alert_name": "重复告警（SSH Bruteforce Variant）",
+      "event_time": "2026-12-01 15:57:36",
+      "source_ip": "203.0.113.7",
+      "target_ip": "10.0.0.2",
+      "asset_name": "10.0.0.2",
+      "rule_name": "SSH Bruteforce Variant",
+      "original_severity": "MEDIUM",
+      "raw_log": "SSH Bruteforce Variant: repeated authentication failure for admin_demo from 203.0.113.7",
+      "context": {
+        "user_name": "admin_demo",
+        "duplicate_of": "ALT-003",
+        "failed_count": 6
+      },
+      "scenario": "duplicate"
+    },
+    {
+      "alert_id": "ALT-030",
+      "alert_name": "重复告警（Account Password Spray）",
+      "event_time": "2026-12-01 16:07:36",
+      "source_ip": "203.0.113.6",
+      "target_ip": "10.0.0.4",
+      "asset_name": "10.0.0.4",
+      "rule_name": "Account Password Spray",
+      "original_severity": "MEDIUM",
+      "raw_log": "Account Password Spray: repeated authentication failure for admin_demo from 203.0.113.6",
+      "context": {
+        "user_name": "admin_demo",
+        "duplicate_of": "ALT-002",
+        "failed_count": 3
+      },
+      "scenario": "duplicate"
+    }
+  ]
+}
