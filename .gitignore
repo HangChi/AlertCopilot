@@ -26,3 +26,4 @@ dist/
 build/
 *.log
 .DS_Store
+.pytest_tmp/
