@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/003-attack-mapping`
 **Created**: 2026-12-01
-**Status**: Proposed
+**Status**: Approved
 **Input**: PRD 12.3 迭代方向第 2 项（接入 MITRE ATT&CK 等公开知识体系，增强攻击技术映射）
 
 **基线依赖**: `specs/002-enhancements/`（002 已交付：筛选/统计/导出/历史/聚合，80 pytest + e2e 全绿合入 main）

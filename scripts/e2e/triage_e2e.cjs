@@ -20,6 +20,11 @@
  *      （只切 current_alert_id，零状态迁移）；点击「折叠」→ 明细消失、详情区保持
  *   （与既有 12 项 log 断言合计 18 项主链路全绿；MOCK/INJECT 可选链路另计）
  *
+ * 003 追加回归断言（specs/003-attack-mapping/quickstart.md VS-301/VS-302，SC-305）：
+ *   主链路（real）：结果区「ATT&CK 技术映射」分区恒在（只断言静态标题，不断言模型输出的技术 ID）
+ *   MOCK 链路（MOCK_APP_URL 提供时）：ssh → T1110 / T1110.001 / Credential Access；
+ *     良性（ALT-017）→ 「良性行为，不映射攻击技术」占位说明
+ *
  * 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 模式实例时，追加断言
  * 「模拟研判」标注存在（FR-010）——与 real 链路的 mock-badge-absent 互补。
  *
@@ -160,6 +165,13 @@ const log = (name, ok, detail = "") => {
     "result rendered",
     body2.includes("行为定性") && body2.includes("证据") && body2.includes("信息缺口")
   );
+  // 003 追加断言：结果区 ATT&CK 映射分区恒在（有映射渲染卡片 / 无映射渲染占位，FR-306/307）。
+  // 只断言分区标题（静态可见），不断言具体技术 ID——真实模型输出值不稳定（spec 003 e2e 约束）。
+  log(
+    "attack map section rendered",
+    body2.includes("ATT&CK 技术映射"),
+    "结果区应渲染 ATT&CK 技术映射分区"
+  );
   log("mock badge absent", !body2.includes("模拟研判"), "real 模式不应有模拟研判标注");
 
   await page.locator('button:has-text("✅ 确认研判")').click();
@@ -217,12 +229,39 @@ const log = (name, ok, detail = "") => {
   );
 
   // 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 实例时，断言「模拟研判」标注存在（FR-010）
+  // + 003 映射固定值（VS-302）：mock 按场景固定生成映射，ID 断言稳定可靠。
   if (MOCK_APP_URL) {
     const mockPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
     await mockPage.goto(MOCK_APP_URL, { waitUntil: "domcontentloaded" });
     await mockPage.getByText("告警总数").first().waitFor({ timeout: 20000 });
+    await mockPage.waitForSelector('input[type="radio"]', { timeout: 20000 });
+    await mockPage.waitForTimeout(1500);
     const mockBody = await mockPage.innerText("body");
     log("mock badge present", mockBody.includes("模拟研判"), "mock 模式应显示「模拟研判」标注");
+
+    // 003 VS-302 场景 2：ssh 告警 → 映射卡片含 T1110 / T1110.001 / Credential Access
+    await mockPage.locator('label:has-text("ALT-003")').click();
+    await mockPage.waitForTimeout(800);
+    await mockPage.locator('button:has-text("开始 AI 研判")').click();
+    await mockPage.waitForSelector('button:has-text("✅ 确认研判")', { timeout: 15000 });
+    const mockSshBody = await mockPage.innerText("body");
+    log(
+      "mock attack mapping ssh",
+      mockSshBody.includes("T1110") && mockSshBody.includes("T1110.001") && mockSshBody.includes("Credential Access"),
+      "mock ssh 场景应显示 T1110 / T1110.001 / Credential Access"
+    );
+
+    // 003 VS-301 场景 4：良性场景 → 专用占位说明（不渲染空卡片）
+    await mockPage.locator('label:has-text("ALT-017")').click();
+    await mockPage.waitForTimeout(800);
+    await mockPage.locator('button:has-text("开始 AI 研判")').click();
+    await mockPage.waitForSelector('button:has-text("✅ 确认研判")', { timeout: 15000 });
+    const mockBenignBody = await mockPage.innerText("body");
+    log(
+      "mock benign placeholder",
+      mockBenignBody.includes("良性行为，不映射攻击技术"),
+      "良性场景应显示「良性行为，不映射攻击技术」占位说明"
+    );
     await mockPage.close();
   }
 

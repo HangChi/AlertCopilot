@@ -98,6 +98,11 @@ T1078.001 / T1078.004 / T1046 等，约 6~8 条），非完整 ATT&CK 全量库�
 写入 `triage_results`，**无新增会话键**（spec Assumptions）；界面渲染、导出、历史
 均从结果 dict 读取（FR-306~308）。
 
+> 实现注记（2026-12-01）：Mock 路径中 `raw_log` 缺失（→ `insufficient_evidence`）与
+> `normal_login` / `duplicate` 场景均输出空数组 `[]`（不硬映射）；`inject_invalid` 路径
+> 不携带该字段。Real 路径仅在模型输出含该字段时写入（存在但全非法 → `[]`），
+> 模型完全未输出 → 结果无该字段（渲染层按未映射处理）。
+
 ## 3. 状态机变更
 
 **无变更**。001 五态状态机（pending/analyzing/review/confirmed/failed）与合法迁移表

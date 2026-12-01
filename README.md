@@ -34,7 +34,7 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 96 个用例（42 基线 + 002 新增 38 + 配置容错 4 + 注入 4 + AppTest 冒烟 8），覆盖数据/状态机/校验器/聚合/导出/历史 |
+| 测试 | pytest | 184 个用例（`test_alert_service` 22 / `test_ai_provider` 42 / `test_grouping` 24 / `test_exports_history` 22 / `test_attack_map` 63 / AppTest 冒烟 11），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射 |
 
 ## 002 增强能力（筛选 / 统计 / 导出 / 历史 / 聚合）
 
@@ -50,6 +50,22 @@ streamlit run alertcopilot/app.py
 
 > 统计口径说明：6 条 duplicate（MEDIUM 4 + LOW 2）折叠后不再按自身 severity 单独占位，
 > 因此过滤数字为聚合后口径——HIGH→3 / MEDIUM→13 / LOW→8（原始 30 条分布 17/10 仅存在于未聚合基线）。
+
+## 003 ATT&CK 技术映射
+
+在 002 之上把自由文本 `attack_type` 升级为**可复核的标准技术映射**（MITRE ATT&CK），
+分析师可据此核对模型判断是否符合安全知识体系（零新增依赖，目录为内置精简静态数据）：
+
+| 能力 | 说明 |
+|---|---|
+| **映射卡片** | 结果区「攻击类型」下方展示 `技术 ID 徽章 · 战术 · 名称 · 置信度`；点击「技术说明」展开中文说明 + attack.mitre.org 官方链接（单步展开，不增深路径） |
+| **场景锚点** | ssh_bruteforce → `T1110` + `T1110.001`（Credential Access）/ anomalous_login → `T1078` + `T1078.001` / port_scan → `T1046`；normal_login、duplicate 不硬映射，显示专用占位说明 |
+| **分层校验** | 核心字段（disposition/risk_level 等）严格校验不变；`attack_techniques` 为**宽松可选字段**——缺失/非数组/未知 ID/非法 confidence 一律降级为「未映射」，绝不导致研判失败 |
+| **ID 规范化** | `t1110` → `T1110`、`T1110.1` → `T1110.001`、`T 1110` → `T1110`；目录外 ID 过滤该条保留其余（部分映射） |
+| **双模式一致** | Mock 按场景固定生成、Real 输出后经同一规范化链，两模式结构/字段/值一致，仅来源标注不同（宪法 III） |
+| **导出与历史** | JSON 携带 `attack_techniques` 原字段；Markdown 新增「ATT&CK 技术映射」分区；历史快照同样记录映射（旧结果无字段时兼容为未映射） |
+
+> 置信度（high/medium/low）是**模型对该技术匹配的把握**，与 `risk_level`（处置优先级）语义分离（宪法 II）。
 
 ## 运行模式
 
@@ -82,8 +98,10 @@ streamlit run alertcopilot/app.py
 | evidence | 直接证据列表（只放输入中实际存在的信息） |
 | uncertainties | 信息缺口 / 推断（与证据分离） |
 | recommendations | 处置建议（以核查、观察、人工审批为主） |
+| attack_techniques | **可选**：ATT&CK 映射数组（technique_id / tactic / name / confidence / description），缺失按未映射处理 |
 
 所有字段在渲染前经严格校验（枚举 + 类型 + alert_id 匹配），校验失败按研判失败处理（FR-006）。
+`attack_techniques` 例外——它是宽松可选字段：非法条目被过滤/降级，不影响研判结果本身（003 R-301 分层）。
 
 ## 告警处理状态机
 
@@ -100,15 +118,16 @@ streamlit run alertcopilot/app.py
 
 ```bash
 python -m pytest -q
-# 96 passed（含 AppTest 交互冒烟 8 项）
+# 184 passed（含 AppTest 交互冒烟 11 项）
 ```
 
 ### 浏览器端 e2e（playwright，可选）
 
-覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + VS-05 场景 3 非法返回注入（18 + 可选追加断言）：
-真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 /
+覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + 003 映射分区 + VS-05 场景 3 非法返回注入（19 + 可选追加断言）：
+真实模型徽标 / 加载态 / 分区结果 / ATT&CK 映射分区 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 /
 筛选器选项 ≥4 / 聚合展开→明细→查看→折叠闭环（VS-105 场景 2/3 浏览器自动化补齐）；
-可选 MOCK 链路追加「模拟研判」标注断言；可选 INJECT 链路追加
+可选 MOCK 链路追加「模拟研判」标注 + 映射固定值断言（ssh → T1110/T1110.001/Credential Access、
+良性 → 占位说明）；可选 INJECT 链路追加
 「非法返回 → parse 错误提示 → 不渲染结果 → 可重试」三项断言（VS-05 场景 3 自动化）。
 
 前置：应用运行中且 `AI_PROVIDER=real`、`.env` 已配置真实模型密钥、本机已装 playwright 运行环境。
@@ -117,18 +136,18 @@ python -m pytest -q
 NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
 PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
 node scripts/e2e/triage_e2e.cjs
-# 18/18 全绿（SUMMARY 全 ✓：含 002 聚合展开/明细/查看/折叠 6 项新断言）
+# 19/19 全绿（SUMMARY 全 ✓：含 003「ATT&CK 技术映射」分区断言）
 
-# 可选：追加 mock 模式「模拟研判」标注断言（指向另一个 mock 实例）
+# 可选：追加 mock 模式断言（模拟研判标注 + 映射固定值，指向另一个 mock 实例）
 MOCK_APP_URL=http://127.0.0.1:8603 \
 node scripts/e2e/triage_e2e.cjs
-# 19/19 全绿
+# 22/22 全绿
 
 # 可选：追加 VS-05 场景 3 非法返回注入断言（指向 MOCK_INJECT_INVALID=1 的 mock 实例）
 # 启动：AI_PROVIDER=mock MOCK_INJECT_INVALID=1 streamlit run alertcopilot/app.py --server.port 8604
 MOCK_APP_URL=http://127.0.0.1:8603 INJECT_APP_URL=http://127.0.0.1:8604 \
 node scripts/e2e/triage_e2e.cjs
-# 22/22 全绿
+# 25/25 全绿
 ```
 
 端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `INJECT_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
@@ -137,23 +156,25 @@ node scripts/e2e/triage_e2e.cjs
 
 ```
 alertcopilot/
-├── app.py                    # Streamlit 主应用（筛选/列表/详情/研判/确认/导出/历史；聚合结果跨 rerun 缓存）
+├── app.py                    # Streamlit 主应用（筛选/列表/详情/研判/确认/导出/历史/映射卡片；聚合结果跨 rerun 缓存）
 ├── services/
 │   ├── alert_service.py      # 数据加载校验 + 五态状态机
 │   ├── ai_provider.py        # AIProvider 抽象 + RealProvider + MockProvider + 校验器 + 非法注入钩子（VS-05）
 │   ├── ai_service.py         # Prompt 组装 + run_triage 编排
+│   ├── attack_map.py         # ATT&CK 精简目录 + by_id/suggest_for + 宽松规范化（003）
 │   ├── grouping.py           # 聚合/过滤/统计纯函数（build_alert_groups/apply_filter/compute_summary）
 │   ├── exports.py            # 导出纯函数（build_export_json / build_export_markdown，零写盘）
 │   └── history.py            # 研判历史快照纯函数（record_history_entry / set_history_confirmed）
 ├── prompts/
-│   └── triage_prompt.txt     # 研判 System Prompt（PRD 5.5 模板）
+│   └── triage_prompt.txt     # 研判 System Prompt（PRD 5.5 模板 + ATT&CK 映射输出指令）
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（18 主链路 + MOCK/INJECT 可选追加）
-tests/                        # pytest 用例（96 个：基线 42 + 002 新增 38 + 容错 4 + 注入 4 + AppTest 冒烟 8）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（19 主链路 + MOCK/INJECT 可选追加）
+tests/                        # pytest 用例（184 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK 映射/AppTest 冒烟）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
+specs/003-attack-mapping/     # 003 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话隔离/演进路径）
 .streamlit/config.toml        # Streamlit 基础配置（回环绑定/反代适配）
@@ -178,6 +199,12 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
 | `specs/002-enhancements/plan.md` | 002 技术方案：纯函数分层 + 展示级聚合 + 零新增依赖 + 宪法修订 | 开发/架构 |
 | `specs/002-enhancements/tasks.md` | 002 任务清单：5 Phase / 20 任务 + 完成状态追溯表 | 项目管理 |
 | `specs/002-enhancements/quickstart.md` | VS-101~VS-106 端到端验证场景与验证记录 | 验收/演示 |
+| `specs/003-attack-mapping/spec.md` | 003 功能规格：ATT&CK 映射（2 用户故事 + 9 FR + 6 SC + 边界情况） | 需求/评审 |
+| `specs/003-attack-mapping/research.md` | 003 技术决策 R-301~R-308（分层校验/精简目录/双模式/规范化） | 开发/架构 |
+| `specs/003-attack-mapping/data-model.md` | AttackTechnique / AttackMapping / AttackMapIndex 与 TriageResult 可选字段 | 开发 |
+| `specs/003-attack-mapping/contracts/` | 目录查询与规范化契约 + 展示/导出/历史契约 | 开发 |
+| `specs/003-attack-mapping/quickstart.md` | VS-301~VS-306 端到端验证场景与验证记录 | 验收/演示 |
+| `specs/003-attack-mapping/tasks.md` | 003 任务清单：5 Phase / 19 任务（+ 实现期补充项） | 项目管理 |
 | `docs/AlertCopilot_PRD.docx` | PRD 原始需求输入 | 需求 |
 | `docs/DEPLOYMENT.md` | 部署与多用户指南：局域网/systemd/Nginx 反代/会话隔离/演进路径 | 运维/部署 |
 
@@ -189,13 +216,13 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
 - **AI 编程工具使用记录**：本项目由 WorkBuddy（CodeBuddy）智能体在人类监督下实现——
   规划（spec/plan/tasks）与代码实现（services / app / tests）均由 AI 辅助完成，
   人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约 / 002 范围）与最终验收。
-- **实际投入时间**：共约 6 小时，按 PRD 11.2 拆分如下：
-  - 需求与方案确认：约 40 分钟（范围锁定、PRD 基线、001 spec/plan/tasks 文档）
+- **实际投入时间**：共约 7 小时，按 PRD 11.2 拆分如下：
+  - 需求与方案确认：约 55 分钟（范围锁定、PRD 基线、001/002/003 spec 与方案文档）
   - 模拟数据准备：约 20 分钟（字段设计、`generate_alerts.py` 生成与校验）
-  - 核心产品开发：约 240 分钟（001 闭环开发约 150 分钟 + 002 筛选/统计/导出/历史/聚合接线约 90 分钟）
-  - 测试与优化：约 45 分钟（pytest 96 用例、playwright e2e、真实模型链路验证、关键 bug 修复）
-  - 整理交付说明：约 15 分钟（README、验证记录表、文档核对回改）
-  > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时；上表为按活动类别的大致归并。
+  - 核心产品开发：约 300 分钟（001 闭环约 150 + 002 筛选/统计/导出/历史/聚合约 90 + 003 ATT&CK 映射约 60）
+  - 测试与优化：约 60 分钟（pytest 184 用例、playwright e2e 19~25 项、真实模型链路验证、关键 bug 修复）
+  - 整理交付说明：约 20 分钟（README、验证记录表、文档核对回改）
+  > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时，003 增量约 1 小时；上表为按活动类别的大致归并。
 - **未完成项**：
   1. VS-05 场景 3「非法返回注入」的浏览器端自动化已补齐（`INJECT_APP_URL` 链路，单测 + e2e 双覆盖）；
      002 聚合展开链路已补齐浏览器端 e2e（展开→明细→查看→折叠 6 项断言，本文件 §测试），
@@ -207,8 +234,13 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
   后续 rerun 把完整富文本 label 污染为 option value → 确认后详情区丢失当前告警。
   已修复：radio label 静态化（稳定标识「告警名 · ID」），状态行独立渲染在列表上方（`tests/test_app_smoke.py` 同步断言）。
   教训：**Streamlit widget 的 `format_func` 返回内容必须稳定且为纯文本**，动态状态/富文本应渲染在 widget 之外。
+- **已知缺陷修复**（2026-12-01 003 冒烟截图捕获）：告警列表的状态行含 `<span>` 着色但 `st.markdown` 未开
+  `unsafe_allow_html=True`，导致标签按字面文本显示（`风险 <span style='color:#f57c00'>MEDIUM</span>`）。
+  已修复（`app.py` status_rows 渲染补 `unsafe_allow_html=True`），e2e「状态 已确认」断言回归通过。
 - **真实模型接入**（2026-12-01 已验证）：配置 `.env` 中 `AI_PROVIDER=real` + `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`
   即可切换真实研判（OpenAI 兼容 `/chat/completions`，`response_format=json_object`）。
   已实测 ssh_bruteforce → suspicious/HIGH·MEDIUM、normal_login → benign_likely/LOW、
   anomalous_login/port_scan → suspicious/MEDIUM，证据/缺口/建议分区丰富；
+  003 已实测真实模型按 Prompt 输出 `attack_techniques`（ALT-003 → `T1110.001` / Credential Access / high），
+  经规范化后与 mock 展示结构一致；
   配置缺失/网络失败/返回非法时界面分类提示（FR-008），无密钥时自动回落 mock 并标注「模拟研判」。

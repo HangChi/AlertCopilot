@@ -61,6 +61,7 @@ attack_type/summary/evidence/uncertainties/recommendations）仍走 001 的
 | technique_id 大小写/格式漂移 | 规范化后匹配目录 | 规范化 ID 保留 |
 | technique_id 未知（不在目录） | 过滤该条（R-305） | 保留其余 |
 | confidence 非法（非 high/medium/low） | 该条丢弃 | 保留其余 |
+| confidence 大小写漂移（如 `HIGH`） | 规范化（小写）后保留 | 保留（`high`） |
 | confidence 缺失 | 按 medium 兜底 | 保留（默认 medium） |
 | description 缺失 | 从目录补（by_id 命中时） | 保留（补默认说明） |
 | 全部元素非法 | 全部丢弃 | 返回 []（界面显示未映射占位） |
@@ -88,6 +89,11 @@ attack_type/summary/evidence/uncertainties/recommendations）仍走 001 的
 | port_scan | scenario=port_scan | `[T1046(medium)]` |
 | normal_login | scenario=normal_login | `[]`（良性，不硬映射） |
 | duplicate | scenario=duplicate | `[]`（不单独映射） |
+
+> 实现注记（2026-12-01）：Mock 的 `raw_log` 缺失路径（`insufficient_evidence`）同样返回
+> `attack_techniques = []`——证据不足不硬映射（与 spec Edge Case「不伪装成功」一致）；
+> `inject_invalid` 路径**不携带该字段**（校验失败路径不变）。Mock 映射经
+> `attack_map.suggest_for` 取目录条目后补 confidence（ssh=high / anomalous_login=medium / port_scan=medium）。
 
 ## 4. 消费方约束
 

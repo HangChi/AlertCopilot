@@ -62,11 +62,11 @@ Phase 1 输出：可执行的端到端验证场景。每条对应 spec 的 Accep
 
 | 场景 | 对应条目 | 结果 | 备注 |
 |---|---|---|---|
-| VS-301 | FR-306/307, SC-306 | ⏳ | |
-| VS-302 | FR-304/305, SC-301 | ⏳ | |
-| VS-303 | FR-302, SC-302 | ⏳ | |
-| VS-304 | FR-308, SC-304 | ⏳ | |
-| VS-305 | FR-309, SC-303 | ⏳ | |
-| VS-306 | SC-305 | ⏳ | |
+| VS-301 | FR-306/307, SC-306 | ✅ | Mock 实例截图确认：T1110/T1110.001 徽章 + Credential Access + 置信度「高」+ 技术说明展开（中文说明 + attack.mitre.org 链接）；ALT-017 显示「良性行为，不映射攻击技术」；e2e `mock attack mapping ssh` / `mock benign placeholder` 断言通过 |
+| VS-302 | FR-304/305, SC-301 | ✅ | Mock 5 场景固定映射单测全绿（`test_mock_attack_techniques_per_scenario`）；真实模型实测 ALT-003 输出 `T1110.001` / Credential Access / high，与 mock 结构一致（prompt 已补映射指令，见 tasks.md T320） |
+| VS-303 | FR-302, SC-302 | ✅ | 缺失/空数组/非数组/元素缺字段/未知 ID/非法 confidence 全部降级为未映射、不抛 AIValidationError（`tests/test_attack_map.py` 63 项 + `test_real_provider_*`）；非法 disposition 仍失败（回归断言） |
+| VS-304 | FR-308, SC-304 | ✅ | 导出 JSON 含字段且同值 / MD 新增「ATT&CK 技术映射」分区与占位；历史快照携带字段（AppTest `test_history_snapshot_keeps_attack_techniques`）；旧结果无字段不报错 |
+| VS-305 | FR-309, SC-303 | ✅ | `by_id("T1110.001")` 命中、`by_id("T9999")`/`by_id("")` 返回 None、`suggest_for("ssh_bruteforce")` 返 2 条、`suggest_for("normal_login")` 返回 []，全程无异常 |
+| VS-306 | SC-305 | ✅ | `pytest` 184 passed（≥96）；e2e 19/19 主链路全绿（含 `attack map section rendered`）、+MOCK 链路 22/22；`streamlit run` 启动无异常，映射为单步展开不增深路径 |
 
-> 实现完成前全部 ⏳；实现后按行逐条验证并回填 ✅/❌（001/002 惯例）。
+> 回填日期：2026-12-01。验证命令与说明见 `README.md` §测试。
