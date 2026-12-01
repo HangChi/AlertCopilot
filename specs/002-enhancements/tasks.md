@@ -112,7 +112,7 @@ description: "Task list for AlertCopilot 002 P1 增强 + 重复告警聚合压�
 - [x] T117 [polish] 密钥扫描复查：`git grep -nE "AKID|LLM_API_KEY=.+"` 确认无泄漏
 - [x] T118 [polish] `README.md` 更新：002 能力说明（筛选/统计/导出/历史/聚合）、运行说明、验证状态（42 → ≥50 单测 / 8 → 10+ e2e 断言）
 - [x] T119 [polish] 文档核对：实现偏差对照 spec/plan/contracts 逐条核对，如有偏离回改上游文档并在提交信息说明（宪法「开发工作流」条）
-- [ ] T120 [polish] 合入 main：`git merge feat/enhancements-soc` + 收尾提交
+- [x] T120 [polish] 合入 main：`git merge feat/enhancements-soc` + 收尾提交
 
 **Checkpoint**: 002 全量交付——分支合入 main，README/验证记录齐备 ✅
 
