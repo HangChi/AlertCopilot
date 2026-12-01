@@ -34,7 +34,7 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 80 个用例（42 基线 + 002 新增 38），覆盖数据/状态机/校验器/聚合/导出/历史 |
+| 测试 | pytest | 84 个用例（42 基线 + 002 新增 38 + 配置容错 4），覆盖数据/状态机/校验器/聚合/导出/历史 |
 
 ## 002 增强能力（筛选 / 统计 / 导出 / 历史 / 聚合）
 
@@ -105,7 +105,7 @@ python -m pytest -q
 
 ### 浏览器端 e2e（playwright，可选）
 
-覆盖 VS-02/03/04 真实模型链路 + 002 界面回归（12 项断言：真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 / 筛选器选项 ≥4）。
+覆盖 VS-02/03/04 真实模型链路 + 002 界面回归（13 项断言：真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 / 筛选器选项 ≥4；可选 MOCK 链路追加「模拟研判」标注断言）。
 
 前置：应用运行中且 `AI_PROVIDER=real`、`.env` 已配置真实模型密钥、本机已装 playwright 运行环境。
 
@@ -114,15 +114,20 @@ NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
 PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
 node scripts/e2e/triage_e2e.cjs
 # 12/12 全绿（SUMMARY 全 ✓）
+
+# 可选：追加 mock 模式「模拟研判」标注断言（指向另一个 mock 实例）
+MOCK_APP_URL=http://127.0.0.1:8603 \
+node scripts/e2e/triage_e2e.cjs
+# 13/13 全绿
 ```
 
-端口与浏览器路径可通过环境变量 `APP_URL` / `CHROME_EXEC` 覆盖，详见脚本头部注释。
+端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
 
 ## 目录结构
 
 ```
 alertcopilot/
-├── app.py                    # Streamlit 主应用（筛选/列表/详情/研判/确认/导出/历史）
+├── app.py                    # Streamlit 主应用（筛选/列表/详情/研判/确认/导出/历史；聚合结果跨 rerun 缓存）
 ├── services/
 │   ├── alert_service.py      # 数据加载校验 + 五态状态机
 │   ├── ai_provider.py        # AIProvider 抽象 + RealProvider + MockProvider + 校验器
@@ -135,8 +140,8 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（12 项断言）
-tests/                        # pytest 用例（80 个：基线 42 + 002 新增 38）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（13 项断言）
+tests/                        # pytest 用例（84 个：基线 42 + 002 新增 38 + 容错 4）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）

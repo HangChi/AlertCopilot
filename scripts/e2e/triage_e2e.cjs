@@ -17,6 +17,9 @@
  *   5. 筛选器选项存在（全部/HIGH/MEDIUM/LOW）
  *   （与既有 9 项 log 断言合计 12 项全绿）
  *
+ * 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 模式实例时，追加断言
+ * 「模拟研判」标注存在（FR-010）——与 real 链路的 mock-badge-absent 互补。
+ *
  * 前置：
  *   - 应用已启动：streamlit run alertcopilot/app.py --server.port 8601（默认端口可用 APP_URL 覆盖）
  *   - AI_PROVIDER=real 且 .env 已配置 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL
@@ -29,15 +32,50 @@
  *
  * 环境变量（可选）：
  *   APP_URL         应用地址，默认 http://127.0.0.1:8601
- *   CHROME_EXEC     浏览器可执行文件路径，默认本机 headless shell
+ *   MOCK_APP_URL    可选 mock 模式实例地址，设置后追加「模拟研判」标注断言
+ *   CHROME_EXEC     浏览器可执行文件路径，默认从 ms-playwright 缓存自动探测
  *   TIMEOUT_MODEL   等待模型返回的上限毫秒，默认 60000
  */
 const { chromium } = require("playwright");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 
 const APP_URL = process.env.APP_URL || "http://127.0.0.1:8601";
-const CHROME_EXEC =
-  process.env.CHROME_EXEC ||
-  "/Users/songhangchi/Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell";
+const MOCK_APP_URL = process.env.MOCK_APP_URL || "";
+
+// CHROME_EXEC 未显式指定时，从 ms-playwright 缓存自动探测 chrome-headless-shell
+// 各版本目录（chromium_headless_shell-<ver> / chromium-<ver>），不再硬编码版本号（跨机器/升级友好）。
+// 目录名用下划线分隔（chromium_headless_shell-1254）；headless shell 版优于完整版（更轻量）。
+function findChromeExec() {
+  if (process.env.CHROME_EXEC) return process.env.CHROME_EXEC;
+  const cacheRoot =
+    process.env.PLAYWRIGHT_BROWSERS_PATH ||
+    path.join(os.homedir(), "Library", "Caches", "ms-playwright");
+  if (!fs.existsSync(cacheRoot)) return "";
+  const dirs = fs
+    .readdirSync(cacheRoot)
+    .filter((d) => /^chromium(_headless_shell)?-\d+$/.test(d))
+    .sort();
+  // 优先 headless shell 版（目录名含 _headless_shell），其次完整版（chromium-<ver>）
+  for (let i = dirs.length - 1; i >= 0; i--) {
+    const dir = dirs[i];
+    if (dir.startsWith("chromium_headless_shell-")) {
+      const candidate = path.join(cacheRoot, dir, "chrome-headless-shell-mac-arm64", "chrome-headless-shell");
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  for (let i = dirs.length - 1; i >= 0; i--) {
+    const dir = dirs[i];
+    if (dir.startsWith("chromium-")) {
+      const candidate = path.join(cacheRoot, dir, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium");
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return "";
+}
+
+const CHROME_EXEC = findChromeExec();
 const TIMEOUT_MODEL = Number(process.env.TIMEOUT_MODEL || 60000);
 
 const results = {};
@@ -47,12 +85,19 @@ const log = (name, ok, detail = "") => {
 };
 
 (async () => {
+  if (!CHROME_EXEC) {
+    console.error("未找到 chrome-headless-shell，请设置 CHROME_EXEC 或 PLAYWRIGHT_BROWSERS_PATH");
+    process.exit(1);
+  }
   const browser = await chromium.launch({
     executablePath: CHROME_EXEC,
     headless: true,
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-  await page.goto(APP_URL, { waitUntil: "networkidle" });
+  // Streamlit 是 SPA（websocket 长连接），networkidle 永不达成；domcontentloaded 后需等组件实际挂载
+  await page.goto(APP_URL, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('input[type="radio"]', { timeout: 20000 });
+  await page.waitForTimeout(1500); // 等剩余组件（统计 metric / 聚合徽标）渲染稳定
 
   const body = await page.innerText("body");
   log("real mode badge", body.includes("真实模型研判"), "顶部应显示真实模型研判");
@@ -107,6 +152,16 @@ const log = (name, ok, detail = "") => {
   const body3 = await page.innerText("body");
   log("confirmed", body3.includes("已确认"));
   log("list state confirmed", body3.includes("状态 已确认"));
+
+  // 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 实例时，断言「模拟研判」标注存在（FR-010）
+  if (MOCK_APP_URL) {
+    const mockPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+    await mockPage.goto(MOCK_APP_URL, { waitUntil: "domcontentloaded" });
+    await mockPage.waitForSelector('text=告警总数', { timeout: 20000 });
+    const mockBody = await mockPage.innerText("body");
+    log("mock badge present", mockBody.includes("模拟研判"), "mock 模式应显示「模拟研判」标注");
+    await mockPage.close();
+  }
 
   await page.screenshot({ path: "/tmp/e2e_ok.png", fullPage: true });
   await browser.close();

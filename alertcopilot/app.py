@@ -25,7 +25,11 @@ from alertcopilot.services.alert_service import (
     new_state_map,
     transition,
 )
-from alertcopilot.services.exports import build_export_json, build_export_markdown
+from alertcopilot.services.exports import (
+    DISPOSITION_LABELS,
+    build_export_json,
+    build_export_markdown,
+)
 from alertcopilot.services.grouping import (
     VALID_FILTERS,
     apply_filter,
@@ -35,14 +39,11 @@ from alertcopilot.services.grouping import (
 from alertcopilot.services.history import record_history_entry, set_history_confirmed
 
 DATA_PATH = "alertcopilot/data/alerts.json"
-
 # 中国股市配色不适用；此处按 SOC 常规语义配色（红=风险，绿=良性）
-DISPOSITION_LABELS = {
-    "suspicious": "可疑",
-    "benign_likely": "倾向良性",
-    "insufficient_evidence": "证据不足",
-}
 RISK_COLORS = {"HIGH": "#d32f2f", "MEDIUM": "#f57c00", "LOW": "#2e7d32", "UNKNOWN": "#757575"}
+
+# 筛选器展示名（与 VALID_FILTERS 一一对应，FR-101）
+FILTER_LABELS = {"all": "全部", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW"}
 
 # 详情区字段顺序与展示名（US1 场景 2）
 DETAIL_FIELDS = (
@@ -56,6 +57,16 @@ DETAIL_FIELDS = (
     ("original_severity", "原始风险等级"),
     ("scenario", "场景"),
 )
+
+
+# 聚合分组为展示层纯派生（数据在会话内不变），跨 rerun 缓存避免重复计算。
+# st.cache_data 序列化经实测兼容 AlertGroup（__slots__ 类，pickle/deepcopy 均通过）。
+# 注意：数据仅在 init_session_state 时加载一次，缓存键基于告警内容而非可变引用。
+@st.cache_data(show_spinner=False)
+def _cached_groups(alerts: tuple) -> tuple:
+    """聚合分组缓存包装：入参转 tuple 保证可哈希；返回 (entries, groups, invalid)。"""
+    entries, groups, invalid = build_alert_groups(list(alerts))
+    return entries, groups, invalid
 
 
 def init_session_state() -> None:
@@ -116,11 +127,10 @@ def render_stats(summary: dict) -> None:
 
 def render_filter() -> str:
     """风险等级筛选器（FR-101）；返回当前过滤条件。"""
-    labels = {"all": "全部", "HIGH": "HIGH", "MEDIUM": "MEDIUM", "LOW": "LOW"}
     selected = st.radio(
         "按风险等级筛选：",
         options=list(VALID_FILTERS),
-        format_func=lambda v: labels[v],
+        format_func=lambda v: FILTER_LABELS[v],
         index=list(VALID_FILTERS).index(st.session_state.severity_filter),
         horizontal=True,
     )
@@ -150,7 +160,7 @@ def render_pipeline() -> tuple[list, dict]:
     """
     alerts = st.session_state.alerts
     states = st.session_state.states
-    entries, groups, invalid = build_alert_groups(alerts)
+    entries, groups, invalid = _cached_groups(tuple(alerts))
     severity_filter = render_filter()
     filtered = apply_filter(entries, severity_filter)
     summary = compute_summary(alerts, states, filtered)
@@ -195,10 +205,13 @@ def render_alert_list(filtered: list, groups: dict) -> None:
         )
         items.append((alert_id, line))
 
+    # 预构建 aid → label 映射：radio format_func 由 O(n) 线性查找降为 O(1) 字典查询
+    labels_by_id = {aid: line for aid, line in items}
+
     selected = st.radio(
         "选择一条告警查看详情：",
         options=[item[0] for item in items],
-        format_func=lambda i: next(line for aid, line in items if aid == i),
+        format_func=lambda i: labels_by_id[i],
         index=None,
         label_visibility="collapsed",
     )
@@ -308,14 +321,16 @@ def render_history_panel() -> None:
         st.caption("本会话尚未完成研判——完成研判后记录将出现在这里。")
         return
     for idx, entry in enumerate(history):
-        confirmed = "✅ 已确认" if entry.get("confirmed") else "⏳ 待确认"
-        label = "{} · {} · {} · {} · {} · {}".format(
+        # 精简 label：emoji 前缀替代「已确认/待确认」长文本，保留核心字段
+        confirmed = "✅" if entry.get("confirmed") else "⏳"
+        disposition = DISPOSITION_LABELS.get(entry.get("disposition"), entry.get("disposition"))
+        label = "{} {} · {} · {} · {} · {}".format(
+            confirmed,
             entry["alert_id"],
-            entry["alert_name"],
-            DISPOSITION_LABELS.get(entry.get("disposition"), entry.get("disposition")),
+            disposition,
             entry.get("risk_level"),
             entry.get("triage_time", ""),
-            confirmed,
+            entry["alert_name"],
         )
         # key 带序号保证唯一（H-1 重复研判会追加同 alert_id 多条记录，纯 alert_id 会冲突）
         if st.button(label, key="history_{}_{}".format(idx, entry["alert_id"])):

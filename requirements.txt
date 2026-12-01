@@ -1,2 +1,6 @@
+# AlertCopilot 依赖
+# 区间约束保证兼容；下方记录本机实际验证通过的精确版本（2026-12-01）：
+#   streamlit 1.67.0（AppTest 冒烟 + 真实运行验证）
+#   pytest 9.2.0（conftest.py 的 tmp_path 重定向即针对 pytest 9 沙箱拦截）
 streamlit>=1.36,<2
-pytest>=8.0,<9
+pytest>=9.0,<10

@@ -37,7 +37,7 @@ def _duplicate_target(alert: dict) -> str | None:
     return target if isinstance(target, str) and target else None
 
 
-def build_alert_groups(alerts: list[dict]) -> tuple[list, dict[str, AlertGroup], list[str]]:
+def build_alert_groups(alerts: list[dict]) -> tuple[list[dict], dict[str, AlertGroup], list[str]]:
     """聚合分组（契约 §1）。
 
     返回 (entries, groups, invalid_duplicate_refs)：
@@ -85,9 +85,14 @@ def build_alert_groups(alerts: list[dict]) -> tuple[list, dict[str, AlertGroup],
     return entries, groups, invalid
 
 
-def _entry_severity(entry: dict | dict) -> str:
+def _is_group_entry(entry: dict) -> bool:
+    """聚合条目判定：含 master 键即聚合条目（普通条目为告警 dict，无此键）。"""
+    return "master" in entry
+
+
+def _entry_severity(entry: dict) -> str:
     """条目风险等级：普通条目按自身，聚合条目按主告警（FR-111）。"""
-    if isinstance(entry, dict) and "master" in entry:
+    if _is_group_entry(entry):
         return entry["master"]["original_severity"]
     return entry["original_severity"]
 
@@ -122,7 +127,7 @@ def compute_summary(alerts: list[dict], states: dict[str, str], entries: list) -
     high = sum(1 for e in entries if _entry_severity(e) == "HIGH")
     pending = 0
     for e in entries:
-        master_id = e["master"]["alert_id"] if isinstance(e, dict) and "master" in e else e["alert_id"]
+        master_id = e["master"]["alert_id"] if _is_group_entry(e) else e["alert_id"]
         if states.get(master_id, "pending") == "pending":
             pending += 1
     return {"total": total, "high": high, "pending": pending}

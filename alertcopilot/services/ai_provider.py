@@ -385,6 +385,21 @@ def _load_dotenv() -> None:
             os.environ[key] = value
 
 
+def _parse_timeout_seconds(value: str | None, default: int = DEFAULT_TIMEOUT) -> int:
+    """解析超时秒数；缺失/非法（非数字、非正数）回退默认值，不抛裸 ValueError。
+
+    create_provider 的配置解析必须保持"配置错误 → AIError(kind='config')"契约，
+    裸异常会导致 app 启动崩溃而非分类提示。
+    """
+    if value is None or not value.strip():
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed > 0 else default
+
+
 def create_provider() -> AIProvider:
     """工厂：AI_PROVIDER=real → RealProvider（未配置 Key 抛 AIError）；mock/未设置 → MockProvider。
 
@@ -397,6 +412,6 @@ def create_provider() -> AIProvider:
             api_key=os.environ.get("LLM_API_KEY", "").strip(),
             base_url=os.environ.get("LLM_BASE_URL", "").strip() or DEFAULT_BASE_URL,
             model=os.environ.get("LLM_MODEL", "").strip(),
-            timeout=int(os.environ.get("LLM_TIMEOUT_SECONDS", str(DEFAULT_TIMEOUT))),
+            timeout=_parse_timeout_seconds(os.environ.get("LLM_TIMEOUT_SECONDS")),
         )
     return MockProvider()

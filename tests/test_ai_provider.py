@@ -242,3 +242,39 @@ def test_build_user_message_contains_fields():
     assert payload["alert_id"] == alert["alert_id"]
     assert "raw_log" in payload
     assert "context" in payload
+
+
+# ── timeout 环境变量容错（_parse_timeout_seconds）──
+
+
+def test_parse_timeout_invalid_falls_back_default():
+    """非法（非数字）LLM_TIMEOUT_SECONDS → 回退默认 30，不抛裸 ValueError。"""
+    from alertcopilot.services.ai_provider import _parse_timeout_seconds
+
+    assert _parse_timeout_seconds("abc") == 30
+    assert _parse_timeout_seconds("") == 30
+    assert _parse_timeout_seconds(None) == 30
+
+
+def test_parse_timeout_non_positive_falls_back_default():
+    from alertcopilot.services.ai_provider import _parse_timeout_seconds
+
+    assert _parse_timeout_seconds("0") == 30
+    assert _parse_timeout_seconds("-5") == 30
+
+
+def test_parse_timeout_valid():
+    from alertcopilot.services.ai_provider import _parse_timeout_seconds
+
+    assert _parse_timeout_seconds("15") == 15
+
+
+def test_create_provider_real_bad_timeout_env(monkeypatch):
+    """LLM_TIMEOUT_SECONDS 为垃圾值时 create_provider 不崩溃，回退默认 30s。"""
+    monkeypatch.setenv("AI_PROVIDER", "real")
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.com/v1")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "not-a-number")
+    monkeypatch.setattr("alertcopilot.services.ai_provider._load_dotenv", lambda: None)
+    provider = create_provider()
+    assert provider.timeout == 30
