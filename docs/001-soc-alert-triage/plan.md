@@ -2,7 +2,7 @@
 
 **Branch**: `feat/soc-alert-triage` | **Date**: 2026-12-01 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `specs/001-soc-alert-triage/spec.md`
+**Input**: Feature specification from `docs/001-soc-alert-triage/spec.md`
 
 ## Summary
 
@@ -47,7 +47,7 @@
 ### Documentation (this feature)
 
 ```text
-specs/001-soc-alert-triage/
+docs/001-soc-alert-triage/
 ├── plan.md              # 本文件
 ├── research.md          # 技术决策（Phase 0）
 ├── data-model.md        # 实体/状态机/映射（Phase 1）

@@ -1,6 +1,6 @@
 # Contract: AI 适配层接口 + 研判结果 Schema
 
-**属于**: specs/001-soc-alert-triage/contracts/ | **关联**: [data-model.md](../data-model.md) §1.2
+**属于**: docs/001-soc-alert-triage/contracts/ | **关联**: [data-model.md](../data-model.md) §1.2
 
 本契约钉死 AI 适配层的对外接口与研判结果结构，实现阶段（`services/ai_provider.py` + `services/ai_service.py`）必须遵守。供应商与模型型号不锁定（宪法技术栈约束）。
 

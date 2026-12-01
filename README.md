@@ -103,24 +103,25 @@ alertcopilot/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
 tests/                        # pytest 用例（42 个：conftest / test_alert_service / test_ai_provider）
-specs/001-soc-alert-triage/   # Spec Kit 文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
+specs/                        # Spec Kit 工作流目录（001 文档已归档至 docs/，保留供 002 等后续特性）
+docs/001-soc-alert-triage/    # 001 特性全部文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 ```
 
 ## 文档导航
 
-本项目采用 GitHub Spec Kit 规范开发，全部需求/设计/验证文档集中在 `specs/001-soc-alert-triage/`：
+本项目采用 GitHub Spec Kit 规范开发，全部需求/设计/验证文档集中在 `docs/001-soc-alert-triage/`（源目录 `specs/` 为 Spec Kit 工作流保留，供后续特性使用）：
 
 | 文档 | 内容 | 适用读者 |
 |---|---|---|
-| `specs/001-soc-alert-triage/spec.md` | 功能规格：5 用户故事、12 功能需求（FR）、6 验收标准（SC）、8 项边界情况 | 需求/评审 |
-| `specs/001-soc-alert-triage/plan.md` | 技术方案 + 宪法合规检查 + 实现/验证状态 | 开发/架构 |
-| `specs/001-soc-alert-triage/research.md` | 8 项技术决策（R-01~R-08）及备选方案取舍 | 开发/架构 |
-| `specs/001-soc-alert-triage/data-model.md` | 实体字段、校验不变量、五态状态机、偏差清单 | 开发 |
-| `specs/001-soc-alert-triage/contracts/alerts-data.md` | `alerts.json` 数据契约与样本分布 | 开发 |
-| `specs/001-soc-alert-triage/contracts/ai-provider.md` | AI 适配层接口 + TriageResult Schema + Mock 差异化规则 | 开发 |
-| `specs/001-soc-alert-triage/tasks.md` | 22 个实现任务 + 完成状态追溯表 | 项目管理 |
-| `specs/001-soc-alert-triage/quickstart.md` | VS-01~VS-07 端到端验证场景与验证记录 | 验收/演示 |
-| `specs/001-soc-alert-triage/checklists/requirements.md` | 规格质量自检清单 | 需求/评审 |
+| `docs/001-soc-alert-triage/spec.md` | 功能规格：5 用户故事、12 功能需求（FR）、6 验收标准（SC）、8 项边界情况 | 需求/评审 |
+| `docs/001-soc-alert-triage/plan.md` | 技术方案 + 宪法合规检查 + 实现/验证状态 | 开发/架构 |
+| `docs/001-soc-alert-triage/research.md` | 8 项技术决策（R-01~R-08）及备选方案取舍 | 开发/架构 |
+| `docs/001-soc-alert-triage/data-model.md` | 实体字段、校验不变量、五态状态机、偏差清单 | 开发 |
+| `docs/001-soc-alert-triage/contracts/alerts-data.md` | `alerts.json` 数据契约与样本分布 | 开发 |
+| `docs/001-soc-alert-triage/contracts/ai-provider.md` | AI 适配层接口 + TriageResult Schema + Mock 差异化规则 | 开发 |
+| `docs/001-soc-alert-triage/tasks.md` | 22 个实现任务 + 完成状态追溯表 | 项目管理 |
+| `docs/001-soc-alert-triage/quickstart.md` | VS-01~VS-07 端到端验证场景与验证记录 | 验收/演示 |
+| `docs/001-soc-alert-triage/checklists/requirements.md` | 规格质量自检清单 | 需求/评审 |
 
 另见根目录 `AlertCopilot_PRD.docx`（原始需求输入）。
 
