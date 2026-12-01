@@ -88,6 +88,21 @@ python -m pytest -q
 # 42 passed
 ```
 
+### 浏览器端 e2e（playwright，可选）
+
+覆盖 VS-02/03/04 真实模型链路（8 项断言：真实模型徽标 / 加载态 / 分区结果 / 无模拟标注 / 确认闭环 / 列表同步）。
+
+前置：应用运行中且 `AI_PROVIDER=real`、`.env` 已配置真实模型密钥、本机已装 playwright 运行环境。
+
+```bash
+NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
+PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
+node scripts/e2e/triage_e2e.cjs
+# 8/8 全绿（SUMMARY 全 ✓）
+```
+
+端口与浏览器路径可通过环境变量 `APP_URL` / `CHROME_EXEC` 覆盖，详见脚本头部注释。
+
 ## 目录结构
 
 ```
@@ -102,6 +117,7 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（8 项断言）
 tests/                        # pytest 用例（42 个：conftest / test_alert_service / test_ai_provider）
 specs/001-soc-alert-triage/   # Spec Kit 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
