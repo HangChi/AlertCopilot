@@ -10,6 +10,11 @@ AI 输出结构化、可逐项复核的结果（风险等级 / 行为定性 / �
 > ⚠️ 本项目所有告警均为**模拟数据**（`scripts/generate_alerts.py` 生成），仅用于演示与验证，
 > 不代表真实环境告警分布或准确率。
 
+![AlertCopilot 控制台（深色主题）](docs/images/console.png)
+
+**告警队列 → 详情 → AI 研判 → 人工确认**，全流程单页纵向完成；风险等级用红/橙/绿语义色，
+聚合条目带 `+N 重复` / `+N 相似` 标记。
+
 ## 快速开始
 
 前置：Python 3.12+。
@@ -58,6 +63,15 @@ streamlit run alertcopilot/app.py
 - 主题令牌与组件样式集中在 `alertcopilot/ui_theme.py`（零新增依赖，只注入 `<style>`）；
   Streamlit 原生控件底色由 `.streamlit/config.toml` 的 `[theme]` 指定（深色为默认）。
 - 已验证 760 / 860 / 1024 / 1240 / 1500 五档宽度无文本裁剪、无横向溢出。
+
+**研判结果**：结论卡（定性 / 风险 / 攻击类型）+ ATT&CK 映射 + 证据 / 信息缺口 / 处置建议三栏，
+AI 输出与「人做最终确认」的边界在界面上是分开的。
+
+![研判结论卡与 ATT&CK 映射](docs/images/verdict.png)
+
+**浅色主题**：右上角一键切换，同一套组件 + 两套 CSS 变量，风险色在浅色底上仍保持对比度。
+
+![浅色主题](docs/images/console-light.png)
 
 > 设计原型（离线可交互 HTML，含设计规范）在 `design/`：`design/alertcopilot-console.html`。
 > 重建原型数据：`python3 design/build.py`。
@@ -361,3 +375,7 @@ design/                       # 界面设计交付：高保真 HTML 原型 + 设
   003 已实测真实模型按 Prompt 输出 `attack_techniques`（ALT-003 → `T1110.001` / Credential Access / high），
   经规范化后与 mock 展示结构一致；
   配置缺失/网络失败/返回非法时界面分类提示（FR-008），无密钥时自动回落 mock 并标注「模拟研判」。
+
+## 许可
+
+MIT — 见 [LICENSE](LICENSE)。仓库内告警数据均为模拟生成，不含任何真实环境信息。
