@@ -34,7 +34,7 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 281 个用例（`test_alert_service` 22 / `test_ai_provider` 42 / `test_ai_service` 14 / `test_grouping` 24 / `test_exports_history` 31 / `test_attack_map` 63 / `test_smart_grouping` 22 / `test_enrichment` 15 / `test_feedback` 29 / AppTest 冒烟 19），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射/智能聚合/上下文丰富/反馈闭环 |
+| 测试 | pytest | 294 个用例（`test_alert_service` 23 / `test_ai_provider` 42 / `test_ai_service` 14 / `test_grouping` 24 / `test_exports_history` 31 / `test_attack_map` 63 / `test_smart_grouping` 22 / `test_enrichment` 15 / `test_feedback` 29 / `test_ui_theme` 6 / AppTest 冒烟 25），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射/智能聚合/上下文丰富/反馈闭环/渲染层转义 |
 
 ## 界面（深色作战控制台）
 

@@ -101,5 +101,6 @@ pending ──发起研判──▶ analyzing ──成功+校验通过──▶
 | `alerts_state` | dict[alert_id → AlertStatus] | 全部告警的当前状态 |
 | `triage_results` | dict[alert_id → TriageResult] | 已成功研判的结果缓存 |
 | `current_alert_id` | str | 当前选中告警 |
-| `ai_error` | str \| None | 最近一次研判错误信息（展示用） |
+| `ai_errors` | dict[alert_id → {kind, message}] | 分告警存放的研判错误（展示用）。原 `ai_error` 为全局单槽，会把 A 告警的失败原因显示在 B 告警上（Y1，2026-12-02 改） |
+| `config_warning` | str \| None | 真实模式配置不可用时的降级原因（R3，界面显式提示） |
 | `provider_mode` | str | `real` / `mock`，展示标注用 |

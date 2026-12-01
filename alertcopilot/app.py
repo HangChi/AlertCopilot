@@ -13,7 +13,13 @@ from datetime import datetime
 import streamlit as st
 
 from alertcopilot import ui_theme
-from alertcopilot.services.ai_provider import AIError, AIValidationError, create_provider
+from alertcopilot.services.ai_provider import (
+    AIError,
+    AIProvider,
+    AIValidationError,
+    MockProvider,
+    create_provider,
+)
 from alertcopilot.services.ai_service import load_system_prompt, run_triage
 from alertcopilot.services.alert_service import (
     ANALYZING,
@@ -111,6 +117,27 @@ def _cached_smart_groups(alerts: tuple) -> tuple:
     return build_smart_groups(list(alerts))
 
 
+def _create_provider_safe() -> AIProvider:
+    """创建 provider；真实模式配置缺失时降级为 Mock 并记下原因（R3 / 宪法 IV）。
+
+    `RealProvider.__init__` 在缺 Key 时抛 `AIError(kind="config")`，这是设计好的分类错误；
+    但它发生在 `init_session_state`，若无人捕获就会让整页崩成 traceback。此处统一兜底：
+
+    - 成功 → 清空 config_warning（用户补齐配置后可自愈）
+    - 失败 → 返回 MockProvider（界面仍标注「模拟研判」，符合宪法 III），
+      并把原因写入 `config_warning` 供头部显式提示（不得静默降级，宪法 IV）
+
+    do_triage 也走这里，保证「界面说用什么」与「研判实际用什么」永远一致。
+    """
+    try:
+        provider = create_provider()
+    except AIError as exc:
+        st.session_state.config_warning = str(exc)
+        return MockProvider()
+    st.session_state.config_warning = None
+    return provider
+
+
 def init_session_state() -> None:
     """初始化会话状态（T011）。数据加载失败时抛 AlertDataError 由页面统一提示（FR-012）。"""
     if "alerts" not in st.session_state:
@@ -121,10 +148,13 @@ def init_session_state() -> None:
         st.session_state.triage_results = {}
     if "current_alert_id" not in st.session_state:
         st.session_state.current_alert_id = None
-    if "ai_error" not in st.session_state:
-        st.session_state.ai_error = None
+    # Y1：错误按 alert_id 分槽存放——原先全局单槽会把 ALT-001 的失败提示显示在 ALT-002 上
+    if "ai_errors" not in st.session_state:
+        st.session_state.ai_errors = {}
+    if "config_warning" not in st.session_state:
+        st.session_state.config_warning = None
     if "provider_mode" not in st.session_state:
-        st.session_state.provider_mode = create_provider().mode
+        st.session_state.provider_mode = _create_provider_safe().mode
     # 002 会话键（data-model §4）
     if "severity_filter" not in st.session_state:
         st.session_state.severity_filter = "all"
@@ -152,6 +182,30 @@ def current_alert() -> dict | None:
     return None
 
 
+def _select_alert(alert_id: str) -> None:
+    """切换当前告警，并同步队列 radio 的会话值（Y4：消除「选中态」两套真相）。
+
+    MUST 作为 widget 回调（`on_click`）调用：Streamlit 只允许在回调内或控件实例化前改写
+    该控件的会话值；在按钮的 `if` 分支里直接赋值会抛 StreamlitAPIException。
+
+    若目标告警已被当前筛选过滤掉，radio 会把值重置为 None（实测，不报错）——
+    此时详情区仍展示该告警，属预期：筛选只影响队列，不强制关掉正在看的告警。
+    """
+    st.session_state.current_alert_id = alert_id
+    st.session_state.alert_selector = alert_id
+
+
+def _mark_triage_failed(alert_id: str, kind: str, message: str) -> None:
+    """置 failed 并记录**本告警**的错误（Y1 / Y3）。
+
+    仅在状态确为 analyzing 时迁移：若异常发生在 start_triage 之前（如状态已 confirmed），
+    再次 transition 会二次抛错、把「记录错误」变成新的崩溃点。
+    """
+    if st.session_state.states.get(alert_id) == ANALYZING:
+        st.session_state.states[alert_id] = transition(ANALYZING, "triage_failed")
+    st.session_state.ai_errors[alert_id] = {"kind": kind, "message": message}
+
+
 # ── 渲染函数 ──
 
 
@@ -176,6 +230,14 @@ def render_header() -> None:
         "仅用于演示与验证，不代表真实环境告警分布或准确率。</div>",
         unsafe_allow_html=True,
     )
+
+    # R3：真实模式配置不可用时显式告知降级原因，避免「以为在调真模型，其实在用 Mock」
+    warning = st.session_state.get("config_warning")
+    if warning:
+        st.warning(
+            "真实模型配置不可用（{}），已自动降级为**模拟研判**。"
+            "补齐环境变量后重新研判即可恢复。".format(warning)
+        )
 
 
 def _render_theme_toggle() -> None:
@@ -419,9 +481,14 @@ def _render_detail_row(
     with col_text:
         st.markdown(text, unsafe_allow_html=True)
     with col_btn:
-        if st.button(view_label, key=button_key, use_container_width=True):
-            st.session_state.current_alert_id = alert["alert_id"]
-            st.rerun()
+        # 走 on_click 回调：在 if 分支里直接写 widget 会话值会抛 StreamlitAPIException
+        st.button(
+            view_label,
+            key=button_key,
+            use_container_width=True,
+            on_click=_select_alert,
+            args=(alert["alert_id"],),
+        )
 
 
 def _render_group_head(title: str, count: int, collapse_label: str, key: str) -> bool:
@@ -620,10 +687,13 @@ def render_attack_mapping(result: dict, alert: dict | None) -> None:
             )
             # 展开式单步查看说明（R-306 / SC-306：不新增页面，操作路径不增深）
             with st.expander("📖 技术说明 · {}".format(technique_id)):
+                # Y5：模型文本降级为纯文本（剥链接/图片 + 转义 HTML），不触发外部资源加载
                 st.markdown(
-                    technique.get("description")
-                    or catalog.get("description")
-                    or "（暂无技术说明）"
+                    ui_theme.safe_inline_markdown(
+                        technique.get("description")
+                        or catalog.get("description")
+                        or "（暂无技术说明）"
+                    )
                 )
                 if catalog.get("url"):
                     st.markdown("官方参考：[{}]({})".format(catalog["url"], catalog["url"]))
@@ -732,7 +802,8 @@ def render_feedback_entry(alert: dict, result: dict, triage_time: str) -> None:
     with st.container(width=560):
         reason = st.text_input(
             "反馈理由（可选，≤200 字）",
-            key="fb_reason_{}".format(alert_id),
+            # key 带 triage_time（Y6）：同一告警重新研判后是新一次反馈，理由框不应预填上次文本
+            key="fb_reason_{}_{}".format(alert_id, triage_time),
             max_chars=200,
             placeholder="例如：处置优先级过高，实际为误报",
         )
@@ -848,10 +919,13 @@ def render_history_panel() -> None:
             entry["alert_name"],
         )
         # key 带序号保证唯一（H-1 重复研判会追加同 alert_id 多条记录，纯 alert_id 会冲突）
-        if st.button(label, key="history_{}_{}".format(idx, entry["alert_id"])):
-            # FR-107：仅切换当前告警，MUST NOT 调 transition
-            st.session_state.current_alert_id = entry["alert_id"]
-            st.rerun()
+        # FR-107：仅切换当前告警，MUST NOT 调 transition；on_click 同步队列选中态（Y4）
+        st.button(
+            label,
+            key="history_{}_{}".format(idx, entry["alert_id"]),
+            on_click=_select_alert,
+            args=(entry["alert_id"],),
+        )
 
 
 def _render_blocks(blocks: list[tuple[str, list, str, str]]) -> None:
@@ -936,9 +1010,9 @@ def render_triage_area() -> None:
     alert_id = alert["alert_id"]
     state = st.session_state.states[alert_id]
 
-    # 错误提示区（US4 / FR-008）——渲染在最上方，失败时不展示任何结果
-    if st.session_state.ai_error is not None:
-        error = st.session_state.ai_error
+    # 错误提示区（US4 / FR-008）——按当前告警取错误，切换告警不会看到别人的失败原因（Y1）
+    error = st.session_state.ai_errors.get(alert_id)
+    if error is not None:
         if error.get("kind") == "config":
             st.error("未配置 AI 服务，请设置环境变量或切换到模拟研判模式。")
         elif error.get("kind") == "network":
@@ -949,9 +1023,13 @@ def render_triage_area() -> None:
     # 操作条常驻在结果之上（研判 → 复核 → 确认，动作始终在视野内）
     _render_triage_actions(alert, state)
 
-    # 已有结果（仅 review 状态展示，校验通过才渲染，FR-006）
+    # Y2：结果只在 review/confirmed 展示。分析失败时旧结果已被新一次尝试取代，
+    # 继续当作「当前结论」渲染会与错误提示自相矛盾（导出/反馈又已按状态隐藏）。
     result = st.session_state.triage_results.get(alert_id)
-    if result is not None:
+    show_result = result is not None and state in (REVIEW, CONFIRMED)
+    if result is not None and not show_result:
+        st.caption("上次研判结果已失效（本次重研失败）；旧快照可在「🕓 研判历史」中查看。")
+    if show_result:
         st.markdown("#### 研判结果（仅供复核参考，最终决策由分析师作出）")
         if st.session_state.provider_mode == "mock":
             st.caption("（模拟研判 — 由 MockProvider 生成，不代表真实模型输出）")
@@ -984,11 +1062,10 @@ def render_triage_area() -> None:
             ("处置建议", result["recommendations"], "（无建议）", "💡"),
         ])
 
-        # 导出入口（FR-104/105）：仅 review/confirmed 且有结果时渲染下载按钮
-        if state in (REVIEW, CONFIRMED):
-            render_export_buttons(alert_id, result)
-            # 005 反馈入口（复用同一出口原则，R-505）
-            render_feedback_entry(alert, result, _latest_triage_time(alert_id))
+        # 导出入口（FR-104/105）：进入此处必为 review/confirmed（show_result 已判定）
+        render_export_buttons(alert_id, result)
+        # 005 反馈入口（复用同一出口原则，R-505）
+        render_feedback_entry(alert, result, _latest_triage_time(alert_id))
 
 
 def do_triage(alert: dict) -> None:
@@ -1002,9 +1079,14 @@ def do_triage(alert: dict) -> None:
         st.warning("研判进行中，请稍候。")
         return
 
+    # 开始前清掉本告警的旧错误：分析态下不该还挂着上一次的失败提示
+    st.session_state.ai_errors.pop(alert_id, None)
+
     try:
         st.session_state.states[alert_id] = transition(state, "start_triage")
-        provider = create_provider()
+        # 与头部展示同源：真实模式配置失效时同样降级为 Mock，不在这里再抛 config 错误
+        provider = _create_provider_safe()
+        st.session_state.provider_mode = provider.mode
         # 004：传入全部告警供 enrichment 历史行为统计（同来源近期告警数）；
         # 005：传入会话级优化 Prompt 副本（未应用时为 None → 磁盘模板）
         result = run_triage(
@@ -1015,7 +1097,7 @@ def do_triage(alert: dict) -> None:
         )
         st.session_state.triage_results[alert_id] = result
         st.session_state.states[alert_id] = transition(ANALYZING, "triage_success")
-        st.session_state.ai_error = None
+        st.session_state.ai_errors.pop(alert_id, None)
         # T114：研判成功钩子——追加历史快照（FR-106，H-1 追加式）
         st.session_state.triage_history = record_history_entry(
             st.session_state.triage_history,
@@ -1024,11 +1106,15 @@ def do_triage(alert: dict) -> None:
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         )
     except (AIError, AIValidationError) as exc:
-        st.session_state.states[alert_id] = transition(ANALYZING, "triage_failed")
-        st.session_state.ai_error = {"kind": exc.kind, "message": str(exc)}
+        _mark_triage_failed(alert_id, exc.kind, str(exc))
     except AlertDataError as exc:
-        st.session_state.states[alert_id] = transition(ANALYZING, "triage_failed")
-        st.session_state.ai_error = {"kind": "config", "message": str(exc)}
+        _mark_triage_failed(alert_id, "config", str(exc))
+    except Exception as exc:  # noqa: BLE001 — 兜底：任何未预期异常都不许把状态卡在 analyzing
+        # Y3：捕获集过窄会让界面永久停在「研判中…」（按钮 disabled、无重试入口，只能刷新页面）。
+        # 这里不是「静默吞异常」：异常类型与消息会写进本告警的错误槽并在界面展示。
+        _mark_triage_failed(
+            alert_id, "parse", "研判过程异常（{}）: {}".format(type(exc).__name__, exc)
+        )
 
 
 def confirm_triage(alert_id: str) -> None:
@@ -1038,7 +1124,7 @@ def confirm_triage(alert_id: str) -> None:
         st.warning("仅当研判完成且处于待确认状态时可确认。")
         return
     st.session_state.states[alert_id] = transition(state, "confirm")
-    st.session_state.ai_error = None
+    st.session_state.ai_errors.pop(alert_id, None)
     # T114：确认钩子——同步历史最新条目 confirmed=True（FR-106/H-2）
     st.session_state.triage_history = set_history_confirmed(
         st.session_state.triage_history, alert_id

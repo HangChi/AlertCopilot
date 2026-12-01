@@ -128,6 +128,10 @@ def test_group_detail_view_switches_alert():
     detail_text = "\n".join(m.value for m in at.markdown)
     # 详情展示的是组内重复告警（ALT-003 组的重复是 ALT-027/028，测试数据中主告警为 ALT-003）
     assert any(aid in detail_text for aid in ("ALT-027", "ALT-028"))
+    # Y4：状态源已统一为 current_alert_id。但组内重复告警在队列里**没有独立行**
+    # （被主告警的聚合条目吸收），因此 radio 无对应选项、值回落 None —— 属预期语义，
+    # 队列可见告警的选中态同步由 test_history_click_switches_back 覆盖。
+    assert at.session_state["current_alert_id"] in ("ALT-027", "ALT-028")
 
 
 # ── 研判 → 确认闭环（FR-004/007）──
@@ -177,6 +181,8 @@ def test_history_click_switches_back():
     at.run()
     detail_text = "\n".join(m.value for m in at.markdown)
     assert "ALT-003" in detail_text
+    # Y4：历史回跳同样要同步队列选中态，不能只改 current_alert_id
+    assert at.session_state["alert_selector"] == "ALT-003"
 
 
 # ── 003：ATT&CK 映射卡片渲染（FR-306/FR-307）──
@@ -406,3 +412,121 @@ def test_inject_invalid_not_rendered():
 
     assert isinstance(excinfo.value, AIValidationError)
     assert excinfo.value.kind == "parse"
+
+
+# ── 状态边界回归（Y1 / Y2 / Y3 / Y6）──
+
+
+def test_error_message_is_per_alert():
+    """错误按告警隔离（Y1）：ALT-003 的失败原因不得显示在 ALT-004 上。"""
+    at = _fresh()
+    at.session_state["ai_errors"]["ALT-003"] = {"kind": "network", "message": "boom"}
+
+    at.radio[1].set_value("ALT-003")
+    at.run()
+    assert any("AI 服务连接失败" in e.value for e in at.error)
+
+    at.radio[1].set_value("ALT-004")
+    at.run()
+    assert not any("AI 服务连接失败" in e.value for e in at.error)
+
+
+def test_failed_retriage_hides_stale_result():
+    """重研失败时旧结果不再冒充当前结论（Y2）：不渲染结果区，给出失效说明。"""
+    at = _fresh()
+    _triage(at, "ALT-003")
+    assert "研判结果（仅供复核参考" in _all_text(at)
+
+    # 模拟「重研失败」：状态 failed、旧结果仍在、错误已记录
+    at.session_state["states"]["ALT-003"] = "failed"
+    at.session_state["ai_errors"]["ALT-003"] = {"kind": "network", "message": "boom"}
+    at.run()
+
+    text = _all_text(at)
+    assert "研判结果（仅供复核参考" not in text
+    assert "上次研判结果已失效" in text
+    assert [b.label for b in at.get("download_button")] == []  # 失效结果不可导出
+
+
+def test_unexpected_exception_marks_failed_not_stuck(monkeypatch):
+    """未预期异常不得把状态卡在 analyzing（Y3）：置 failed、给提示、可重试。"""
+    from alertcopilot.services import ai_service
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ai_service, "run_triage", _boom)
+    at = _fresh()
+    at.radio[1].set_value("ALT-003")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+
+    assert not at.exception, at.exception
+    assert at.session_state["states"]["ALT-003"] == "failed"
+    assert any("无法解析" in e.value for e in at.error)
+    assert any("重试研判" in b.label for b in at.button)  # 有出口，不用刷新页面
+
+
+def test_feedback_reason_resets_after_retriage(monkeypatch):
+    """重新研判后反馈理由框不预填上次文本（Y6：key 含 triage_time）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    _triage(at, "ALT-001")
+
+    at.text_input[0].set_value("上一次的理由")
+    at.run()
+    _click_button(at, "👍 有用")
+    assert "已反馈" in _all_text(at)
+
+    # 幂等键是 alert_id + triage_time（秒级）：同秒内「研判→反馈→重研」会复用同一时间戳，
+    # 新研判会被误判为已反馈。此处把旧反馈回填为更早的研判实例（真实使用间隔远大于 1s）
+    at.session_state["feedback_records"][0]["triage_time"] = "2026-01-01 00:00:00"
+    _click_button(at, "重新研判")
+    assert len(at.text_input) == 1  # 新一次研判重新出现理由框
+    assert at.text_input[0].value == ""
+
+
+# ── 状态边界回归（R1 / R3）──
+
+
+def test_confirmed_alert_can_be_retriaged():
+    """已确认后点「重新研判」不再崩溃（R1）。
+
+    修复前：confirmed + start_triage 不在迁移表 → ValueError 穿出 main → 整页 traceback。
+    修复后：回到 review，历史追加一条待确认快照，旧快照保留 ✅。
+    """
+    at = _fresh()
+    at.radio[1].set_value("ALT-003")
+    at.run()
+    _click_button(at, "开始 AI 研判")
+    _click_button(at, "✅ 确认研判")
+    assert at.session_state["states"]["ALT-003"] == "confirmed"
+
+    _click_button(at, "重新研判")
+    assert not at.exception, at.exception
+    assert at.session_state["states"]["ALT-003"] == "review"
+
+    labels = [b.label for b in at.button]
+    assert any(label.startswith("✅ ALT-003") for label in labels)  # 旧快照仍为已确认
+    assert any(label.startswith("⏳ ALT-003") for label in labels)  # 新快照待确认
+    # review 不计入「待研判」：口径与确认前一致
+    assert _metrics(at)["待研判"] == "19"
+
+
+def test_real_provider_without_key_falls_back_to_mock(monkeypatch):
+    """真实模式配置缺失时降级为 Mock 并显式提示（R3），而非整页 traceback。
+
+    修复前：init_session_state 里 create_provider() 抛 AIError，main 只捕 AlertDataError。
+    """
+    monkeypatch.setenv("AI_PROVIDER", "real")
+    monkeypatch.setenv("LLM_API_KEY", "")
+
+    at = AppTest.from_file(APP_PATH, default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["provider_mode"] == "mock"
+    warnings = "\n".join(w.value for w in at.warning)
+    assert "已自动降级" in warnings
+    # 界面仍须标注「模拟研判」（宪法 III）——降级是显式的，不是冒充真实模型
+    assert "模拟研判" in _all_text(at)
