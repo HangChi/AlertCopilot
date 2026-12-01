@@ -66,11 +66,11 @@ Phase 1 输出：可执行的端到端验证场景。每条对应 spec 的 Accep
 
 | 场景 | 对应条目 | 结果 | 备注 |
 |---|---|---|---|
-| VS-501 | FR-501, SC-501 | ⏳ | |
-| VS-502 | FR-502/503, SC-502 | ⏳ | |
-| VS-503 | FR-504, SC-503 | ⏳ | |
-| VS-504 | FR-505/506, SC-504/505 | ⏳ | |
-| VS-505 | FR-507/508, SC-506 | ⏳ | |
-| VS-506 | SC-506 | ⏳ | |
+| VS-501 | FR-501/502, SC-501/502 | ✅ | 研判后结果区出现「🗳️ 研判质量反馈」+ 三按钮（👍 有用 / 👎 无用 / ⚠️ 误判）+ 理由框；pending 告警无入口；提交后记录含 alert_id/scenario/disposition/risk_level/summary 快照与 feedback_time（AppTest `test_feedback_entry_visible_after_triage` / `test_feedback_submit_updates_records_and_stats`） |
+| VS-502 | FR-503, F-2 | ✅ | 重复反馈幂等（同 alert_id + 同 triage_time 原样返回；界面显示「已反馈」提示）；提交反馈后 states 仍为 review、告警统计口径不变（`test_feedback_idempotent_and_zero_transition`） |
+| VS-503 | FR-504, SC-503 | ✅ | 统计四指标实时更新（误判 2 → 误判 2 / 反馈率 100%）；`summarize_feedback` 单测覆盖 1/1/1 + triaged=5 → total=3 / rate=0.6、空记录、零除、脏数据 |
+| VS-504 | FR-505/506, SC-504/505 | ✅ | 两条 ALT-001/ALT-002 误判（同 ssh_bruteforce 场景）→ 出现 S-1「同场景误判：ssh_bruteforce 场景 2 次误判」+ 判别规则建议 + 依据记录；点「应用」后 `optimized_prompt` 写入、界面提示「会话级 Prompt 优化已应用（模拟，不影响磁盘模板）」、磁盘模板未变（`test_suggestions_generated_and_applied`）；「恢复默认 Prompt」可回退 |
+| VS-505 | FR-507/508, R-507 | ✅ | 导出 JSON/MD 与历史快照**不含反馈字段**（exports/history 本阶段零改动，31 例导出/历史测试全绿）；无反馈时空状态显示、不报错 |
+| VS-506 | SC-506 | ✅ | `pytest` 281 passed（≥160）；e2e 26/26 主链路全绿（含 005 两项新断言）、+MOCK 链路 29/29；`streamlit run` 启动无异常，反馈为结果区下方增量入口（不增深主路径） |
 
-> 实现完成前全部 ⏳；实现后按行逐条验证并回填 ✅/❌（001/002/003/004 惯例）。
+> 回填日期：2026-12-01。验证命令与说明见 `README.md` §测试。

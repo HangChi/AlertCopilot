@@ -28,14 +28,14 @@ description: "Task list for AlertCopilot 005 人工反馈闭环"
 
 ### Tests first
 
-- [ ] T501 [P] [feedback] 单测：`tests/test_feedback.py` — `record_feedback` 行为用例表逐条（契约 feedback-record-stats.md §1）：追加记录（ALT-001 + useful，字段齐全含 AI 建议摘要快照）/ 追加顺序（[A, B] 反馈时间序）/ 幂等（同 alert_id + 同 triage_time 原样返回）/ 不同研判可各记（新 triage_time 追加第二条）/ 理由为空合法 / 非法类型抛 ValueError / 原列表不变（纯函数）
-- [ ] T502 [P] [feedback] 单测：`tests/test_feedback.py` — `summarize_feedback` 行为用例表逐条（契约 §2）：三类型混合（1/1/1 + triaged_count=5 → total=3、rate=0.6）/ 空记录全 0 / 零除 rate=0.0 / 脏数据跳过（非法 feedback_type 不计）/ 确定性（相同输入两次输出一致）
-- [ ] T503 [P] [feedback] 单测：`tests/test_feedback.py` — `generate_suggestions` 行为用例表逐条（契约 §3）：无反馈空列表 / 同场景误判 ≥2 生成专项建议（S-1，trigger 含场景与计数、based_on 指向记录）/ 无用 ≥2 生成格式精简建议 / 有用 ≥3 生成保持建议 / 混合未达阈值空列表 / 确定性
-- [ ] T504 [P] [feedback] 单测：`tests/test_feedback.py` — `apply_prompt_optimization` 行为用例表逐条（契约 §4）：空建议恒等返回 / 非空建议以 base_prompt 开头 + 末尾含优化区块 / **磁盘不受影响**（应用后读 `alertcopilot/services/triage_prompt.txt` 内容与调用前一致，F-8 单测断言）
+- [x] T501 [P] [feedback] 单测：`tests/test_feedback.py` — `record_feedback` 行为用例表逐条（契约 feedback-record-stats.md §1）：追加记录（ALT-001 + useful，字段齐全含 AI 建议摘要快照）/ 追加顺序（[A, B] 反馈时间序）/ 幂等（同 alert_id + 同 triage_time 原样返回）/ 不同研判可各记（新 triage_time 追加第二条）/ 理由为空合法 / 非法类型抛 ValueError / 原列表不变（纯函数）
+- [x] T502 [P] [feedback] 单测：`tests/test_feedback.py` — `summarize_feedback` 行为用例表逐条（契约 §2）：三类型混合（1/1/1 + triaged_count=5 → total=3、rate=0.6）/ 空记录全 0 / 零除 rate=0.0 / 脏数据跳过（非法 feedback_type 不计）/ 确定性（相同输入两次输出一致）
+- [x] T503 [P] [feedback] 单测：`tests/test_feedback.py` — `generate_suggestions` 行为用例表逐条（契约 §3）：无反馈空列表 / 同场景误判 ≥2 生成专项建议（S-1，trigger 含场景与计数、based_on 指向记录）/ 无用 ≥2 生成格式精简建议 / 有用 ≥3 生成保持建议 / 混合未达阈值空列表 / 确定性
+- [x] T504 [P] [feedback] 单测：`tests/test_feedback.py` — `apply_prompt_optimization` 行为用例表逐条（契约 §4）：空建议恒等返回 / 非空建议以 base_prompt 开头 + 末尾含优化区块 / **磁盘不受影响**（应用后读 `alertcopilot/prompts/triage_prompt.txt` 内容与调用前一致，F-8 单测断言）
 
 ### Implementation
 
-- [ ] T505 [feedback] 实现 `alertcopilot/services/feedback.py`：四个纯函数（R-501/R-502）：
+- [x] T505 [feedback] 实现 `alertcopilot/services/feedback.py`：四个纯函数（R-501/R-502）：
   - `record_feedback(records, alert, result, triage_time, feedback_type, reason="") -> list[dict]`（F-1~F-3：追加式 / 幂等键 alert_id+triage_time / 非法类型 ValueError / 快照 disposition/risk_level/summary / 原列表不变）
   - `summarize_feedback(records, triaged_count) -> dict`（useful/useless/misjudged/total/feedback_rate；零除 → 0.0；脏数据跳过，R-504）
   - `generate_suggestions(summary, records) -> list[dict]`（四条规则：同场景误判 ≥2 专项建议 / 无用 ≥2 精简建议 / 有用 ≥3 保持建议 / 未达阈值不生成；suggestion_id=S-{n}；基于反馈记录的 scenario 字段聚合——**注意**：FeedbackRecord 需携带被反馈告警的 `scenario`（快照补充字段，data-model §1.1 表格外注记，实现时加入））
@@ -53,11 +53,11 @@ description: "Task list for AlertCopilot 005 人工反馈闭环"
 
 ### Implementation
 
-- [ ] T506 [app] `app.py` 会话键初始化：`feedback_records`（list，默认 []）+ `optimized_prompt`（默认 None）——旧会话兼容（无键按空处理，FR-507，R-504）
-- [ ] T507 [app] `app.py` 结果区反馈入口：渲染条件复用 002 导出出口判定（`states[id] ∈ {review, confirmed}` 且 `triage_results[id]` 存在，R-505）；三个按钮（有用/无用/误判）+ 理由输入框（≤200 字截断）；提交调 `record_feedback` 写回 `feedback_records`；同一研判已反馈 → 按钮态置「已反馈」（幂等可见化，US1-S4）
-- [ ] T508 [app] `app.py` 反馈记录面板：逐条渲染 `feedback_records`（alert_id / 类型徽标 / 理由 / 反馈时间 / AI 建议摘要截断）；空 → 空状态「暂无反馈记录」；脏数据宽松显示（R-504）
-- [ ] T509 [app] `app.py` 反馈统计：`summarize_feedback(records, triaged_count)` 实时派生并渲染（有用 N / 无用 N / 误判 N / 反馈率 N%）；triaged_count = 会话内 review/confirmed 且有结果的告警数（与反馈入口判定同源）；随新反馈即时更新（F-4）
-- [ ] T510 [app] `app.py` 优化建议面板：`generate_suggestions(summary, records)` 逐条渲染（suggestion_id / trigger / suggestion / based_on）+ 每条「应用」按钮；空 → 空状态「暂无反馈，尚无优化建议」；应用 → `apply_prompt_optimization(load_system_prompt(), suggestions)` 写 `optimized_prompt` 会话键 + 界面标注「会话级 Prompt 优化已应用（模拟，不影响磁盘模板）」（FR-506，宪法 III）
+- [x] T506 [app] `app.py` 会话键初始化：`feedback_records`（list，默认 []）+ `optimized_prompt`（默认 None）——旧会话兼容（无键按空处理，FR-507，R-504）
+- [x] T507 [app] `app.py` 结果区反馈入口：渲染条件复用 002 导出出口判定（`states[id] ∈ {review, confirmed}` 且 `triage_results[id]` 存在，R-505）；三个按钮（有用/无用/误判）+ 理由输入框（≤200 字截断）；提交调 `record_feedback` 写回 `feedback_records`；同一研判已反馈 → 按钮态置「已反馈」（幂等可见化，US1-S4）
+- [x] T508 [app] `app.py` 反馈记录面板：逐条渲染 `feedback_records`（alert_id / 类型徽标 / 理由 / 反馈时间 / AI 建议摘要截断）；空 → 空状态「暂无反馈记录」；脏数据宽松显示（R-504）
+- [x] T509 [app] `app.py` 反馈统计：`summarize_feedback(records, triaged_count)` 实时派生并渲染（有用 N / 无用 N / 误判 N / 反馈率 N%）；triaged_count = 会话内 review/confirmed 且有结果的告警数（与反馈入口判定同源）；随新反馈即时更新（F-4）
+- [x] T510 [app] `app.py` 优化建议面板：`generate_suggestions(summary, records)` 逐条渲染（suggestion_id / trigger / suggestion / based_on）+ 每条「应用」按钮；空 → 空状态「暂无反馈，尚无优化建议」；应用 → `apply_prompt_optimization(load_system_prompt(), suggestions)` 写 `optimized_prompt` 会话键 + 界面标注「会话级 Prompt 优化已应用（模拟，不影响磁盘模板）」（FR-506，宪法 III）
 
 **Checkpoint**: 反馈闭环界面可见——手动过 VS-501~VS-504 ✅
 
@@ -71,12 +71,12 @@ description: "Task list for AlertCopilot 005 人工反馈闭环"
 
 ### Tests first
 
-- [ ] T511 [P] [provider] 单测：`tests/test_ai_service.py` — `build_messages` 消费顺序：无 `optimized_prompt` → System Prompt = 磁盘模板（既有行为不变）；有 `optimized_prompt` → System Prompt = 副本（含优化区块）；重启（新调用无键）→ 恢复磁盘模板（F-9）
+- [x] T511 [P] [provider] 单测：`tests/test_ai_service.py` — `build_messages` 消费顺序：无 `optimized_prompt` → System Prompt = 磁盘模板（既有行为不变）；有 `optimized_prompt` → System Prompt = 副本（含优化区块）；重启（新调用无键）→ 恢复磁盘模板（F-9）
 
 ### Implementation
 
-- [ ] T512 [provider] 修改 `alertcopilot/services/ai_service.py`：`build_messages` 组装 System Prompt 时判定 `optimized_prompt` 会话键存在则用之，否则 `load_system_prompt()`（R-503）；`run_triage` 传入方式保持（optimized_prompt 由 app.py 作为可选参数传入或经注入——实现时按既有 build_messages 签名最小改动）
-- [ ] T513 [polish] 导出/历史核对：`exports.py` / `history.py` **零改动**（R-507：反馈独立于 TriageResult，不写入导出与历史）；跑既有 export/history 测试确认契约保持（FR-508）
+- [x] T512 [provider] 修改 `alertcopilot/services/ai_service.py`：`build_messages` 组装 System Prompt 时判定 `optimized_prompt` 会话键存在则用之，否则 `load_system_prompt()`（R-503）；`run_triage` 传入方式保持（optimized_prompt 由 app.py 作为可选参数传入或经注入——实现时按既有 build_messages 签名最小改动）
+- [x] T513 [polish] 导出/历史核对：`exports.py` / `history.py` **零改动**（R-507：反馈独立于 TriageResult，不写入导出与历史）；跑既有 export/history 测试确认契约保持（FR-508）
 
 **Checkpoint**: 会话级 Prompt 生效 + 导出/历史兼容——手动过 VS-504/VS-505 ✅
 
@@ -90,8 +90,8 @@ description: "Task list for AlertCopilot 005 人工反馈闭环"
 
 ### Implementation
 
-- [ ] T514 [e2e] 修改 `scripts/e2e/triage_e2e.cjs`：追加轻量断言——review 结果区反馈按钮「有用」文本可见 / 反馈记录面板空状态文本可见 / （如适用）建议面板空状态可见；既有断言保持通过（SC-506）
-- [ ] T515 [polish] 冒烟：`streamlit run app.py` 启动无异常；按 quickstart VS-501~VS-506 逐条执行，验证记录表 ⏳ → ✅/❌；跑 `pytest` 全绿（总量 ≥160，SC-506）
+- [x] T514 [e2e] 修改 `scripts/e2e/triage_e2e.cjs`：追加轻量断言——review 结果区反馈按钮「有用」文本可见 / 反馈记录面板空状态文本可见 / （如适用）建议面板空状态可见；既有断言保持通过（SC-506）
+- [x] T515 [polish] 冒烟：`streamlit run app.py` 启动无异常；按 quickstart VS-501~VS-506 逐条执行，验证记录表 ⏳ → ✅/❌；跑 `pytest` 全绿（总量 ≥160，SC-506）
 
 **Checkpoint**: e2e 全绿 + 验证记录表回填 ✅
 
@@ -103,10 +103,10 @@ description: "Task list for AlertCopilot 005 人工反馈闭环"
 
 **依赖**: Phase 4 完成
 
-- [ ] T516 [polish] 密钥扫描复查：`git grep -nE "AKID|LLM_API_KEY=.+"` 确认无泄漏
-- [ ] T517 [polish] `README.md` 更新：005 能力说明（人工反馈闭环 / 反馈统计 / Prompt 优化建议 / 会话级应用）、运行说明、验证状态（114 → ≥160 单测）
-- [ ] T518 [polish] 文档核对：实现偏差对照 spec/research/contracts 逐条核对，如有偏离回改上游文档并在提交信息说明（宪法「开发工作流」条）
-- [ ] T519 [polish] 合入 main：先合 `feat/003-attack-mapping`（若未合），再 `feat/004-smart-grouping`，最后 `git merge feat/005-feedback-loop` + 收尾提交（003→004→005 顺序）
+- [x] T516 [polish] 密钥扫描复查：`git grep -nE "AKID|LLM_API_KEY=.+"` 确认无泄漏
+- [x] T517 [polish] `README.md` 更新：005 能力说明（人工反馈闭环 / 反馈统计 / Prompt 优化建议 / 会话级应用）、运行说明、验证状态（114 → ≥160 单测）
+- [x] T518 [polish] 文档核对：实现偏差对照 spec/research/contracts 逐条核对，如有偏离回改上游文档并在提交信息说明（宪法「开发工作流」条）
+- [x] T519 [polish] 合入 main：先合 `feat/003-attack-mapping`（若未合），再 `feat/004-smart-grouping`，最后 `git merge feat/005-feedback-loop` + 收尾提交（003→004→005 顺序）
 
 **Checkpoint**: 005 全量交付——分支按序合入 main，README/验证记录齐备 ✅
 
@@ -164,3 +164,32 @@ description: "Task list for AlertCopilot 005 人工反馈闭环"
   003 的 `attack_techniques` 字段在 005 代码中**只读容忍**（宽松处理，不抛错）
 - 反馈为展示层/评估层派生：MUST NOT 修改 alerts.json/状态机/研判结果/历史/统计口径（F-3，data-model §5）；
   `feedback_records` 与 `optimized_prompt` 键与既有会话键并存
+
+---
+
+## 实现记录（2026-12-01，T518 文档核对回改）
+
+**交付结果**：19 个任务全部完成；pytest 244 → **281 passed**（新增 37：feedback 29 / ai_service 4 /
+AppTest 冒烟 4）；playwright e2e 24 → **26 主链路**（+MOCK 链路 29）。
+
+**实现期发现并修正（文档缺口/笔误，已回改上游）**：
+
+| 编号 | 事项 | 依据 |
+|---|---|---|
+| — | **tasks 路径笔误**：原文写 `alertcopilot/services/triage_prompt.txt`，实际为 `alertcopilot/prompts/triage_prompt.txt`，已更正（T504/T513 相关描述） | 文件实际路径 |
+| T520 | **FeedbackRecord 增补 `alert_name` 快照字段**（面板展示告警名） | 契约要求面板展示告警标识；`scenario` 按 T505 注记已补，`alert_name` 同类补充，已回改 data-model §1.1 + 契约 §1 |
+| T521 | **`build_messages(alert, all_alerts=None, optimized_prompt=None)`**：副本由 app 传入而非 ai_service 读 session_state | `ai_service` 保持无状态（纯函数式）可测；契约 §5 的「会话键存在则用之」由 app 层读取后注入 |
+| T522 | **新增「恢复默认 Prompt」按钮**：应用后可一键回退会话副本 | 契约要求「可回退（重启即恢复）」；会话内显式回退更符合演示体验，界面标注仍保持「模拟」 |
+
+**实现细节与契约的对应说明**：
+
+1. **`triaged_count` 定义**：`states[id] ∈ {review, confirmed}` 且 `triage_results[id]` 存在（与反馈入口
+   判定同源，T509）；反馈率显示为百分比（`"{:.0%}"`）。
+2. **已反馈态**：不渲染按钮、改为「已反馈：{类型}（{时间}）—— 同一研判重复提交不会重复记录。」提示
+   （幂等可见化，US1-S4）；因按钮消失，浏览器端无法二次点击，幂等另有单测兜底。
+3. **`feedback_time` 非确定性**：`record_feedback` 内部取 `datetime.now()`（契约要求「当前时间」），
+   故其确定性由「原列表不变 + 幂等」保证；`summarize_feedback` / `generate_suggestions` 严格纯函数（F-4/F-5）。
+4. **e2e 断言调整**：反馈记录空状态文案在**折叠的 expander 内**（`innerText` 不可见）→ 断言改为
+   expander 标题「反馈记录（0 条）」+ 建议空状态「暂无反馈，尚无优化建议」。
+5. **导出/历史零改动**（T513）：`exports.py` / `history.py` 本阶段**未修改**，既有 31 例导出/历史测试
+   全绿，确认 FR-508（反馈不入交付物）与 R-507 成立。

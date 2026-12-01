@@ -30,6 +30,10 @@
  *     列表出现「智能聚合 · … · +2 相似」条目；展开 ALT-014 智能组 → ALT-013/ALT-015 明细 +
  *     「智能聚合（启发式）」来源标注；预埋组（4 个「重复明细」）与智能组（3 个「相似明细」）并存
  *
+ * 005 追加回归断言（specs/005-feedback-loop/quickstart.md VS-501/VS-506，SC-506）：
+ *   主链路：初始反馈面板空状态（「暂无反馈记录」/「暂无反馈，尚无优化建议」）；
+ *     review 结果区出现反馈入口（「研判质量反馈」+ 有用/无用/误判）
+ *
  * 可选 MOCK 链路（VS-03 反向）：MOCK_APP_URL 指向 mock 模式实例时，追加断言
  * 「模拟研判」标注存在（FR-010）——与 real 链路的 mock-badge-absent 互补。
  *
@@ -149,6 +153,14 @@ const log = (name, ok, detail = "") => {
   const radios = await page.locator('input[type="radio"]').count();
   log("alert list >=5", radios >= 5, `radio count=${radios}`);
 
+  // 005 追加断言：反馈面板空状态（未研判时应显示空状态而非报错，FR-507）
+  // 注：「暂无反馈记录」在折叠的 expander 内（innerText 不可见），故断言 expander 标题 + 建议空状态文本
+  log(
+    "feedback panel empty states",
+    body.includes("反馈记录（0 条）") && body.includes("暂无反馈，尚无优化建议"),
+    "反馈记录/优化建议面板应显示空状态"
+  );
+
   await page.locator('label:has-text("ALT-003")').click();
   await page.waitForTimeout(1200);
   const detail = await page.innerText("body");
@@ -182,6 +194,12 @@ const log = (name, ok, detail = "") => {
     "enrichment section rendered",
     body2.includes("上下文丰富"),
     "结果区应渲染上下文丰富区块（资产/历史行为/威胁情报）"
+  );
+  // 005 追加断言：结果区反馈入口（review 状态，FR-501 / R-505）
+  log(
+    "feedback entry visible",
+    body2.includes("研判质量反馈") && body2.includes("有用") && body2.includes("误判"),
+    "review 结果区应出现反馈入口（有用/无用/误判）"
   );
   log("mock badge absent", !body2.includes("模拟研判"), "real 模式不应有模拟研判标注");
 

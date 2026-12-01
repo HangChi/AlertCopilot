@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/005-feedback-loop`
 **Created**: 2026-12-01
-**Status**: Proposed
+**Status**: Approved
 **Input**: PRD 12.3 迭代方向第 5 项（增加人工反馈闭环，评估模型建议质量并持续优化 Prompt）
 
 **基线依赖**: `specs/004-smart-grouping/`（004 已交付：启发式相似度聚合 + 上下文丰富）

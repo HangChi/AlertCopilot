@@ -34,7 +34,7 @@ streamlit run alertcopilot/app.py
 | 前端/运行时 | Streamlit 1.36+ | 单页交互应用，session_state 维护状态 |
 | 数据 | 本地 `alertcopilot/data/alerts.json` | 30 条模拟告警，脚本生成入库 |
 | AI 适配层 | 标准库 `urllib` | OpenAI 兼容 `/chat/completions`，**不引入 SDK** |
-| 测试 | pytest | 244 个用例（`test_alert_service` 22 / `test_ai_provider` 42 / `test_grouping` 24 / `test_exports_history` 31 / `test_attack_map` 63 / `test_smart_grouping` 22 / `test_enrichment` 15 / `test_ai_service` 10 / AppTest 冒烟 15），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射/智能聚合/上下文丰富 |
+| 测试 | pytest | 281 个用例（`test_alert_service` 22 / `test_ai_provider` 42 / `test_ai_service` 14 / `test_grouping` 24 / `test_exports_history` 31 / `test_attack_map` 63 / `test_smart_grouping` 22 / `test_enrichment` 15 / `test_feedback` 29 / AppTest 冒烟 19），覆盖数据/状态机/校验器/聚合/导出/历史/ATT&CK 映射/智能聚合/上下文丰富/反馈闭环 |
 
 ## 002 增强能力（筛选 / 统计 / 导出 / 历史 / 聚合）
 
@@ -86,6 +86,22 @@ streamlit run alertcopilot/app.py
 
 > 统计口径（004 后）：展示条目 30 → **20**（002 预埋聚合 24 → 004 智能聚合再吸收 7 条为 3 组）；
 > 高风险 3 / 待研判 20。页脚标注「智能聚合覆盖 7/16 条」。
+
+## 005 人工反馈闭环
+
+分析师可对已完成研判的结果打分，系统据此生成 **Prompt 优化建议**并在会话内一键应用——
+演示「评估 → 沉淀 → 优化」完整闭环（零新增依赖，规则化生成、可解释）：
+
+| 能力 | 说明 |
+|---|---|
+| **反馈入口** | 结果区「🗳️ 研判质量反馈」：三个类型按钮（👍 有用 / 👎 无用 / ⚠️ 误判）+ 可选理由（≤200 字）；仅 `review / confirmed` 且有结果时出现（复用导出出口原则） |
+| **追加式记录** | 反馈记录含 `alert_id` / 场景 / 类型 / 理由 / 反馈时间 / AI 建议摘要快照；同一研判重复提交**幂等**（按 `alert_id + triage_time` 判别，重复研判可各记一条） |
+| **实时统计** | 有用 / 无用 / 误判 / 反馈率（= 反馈总数 / 已完成研判数）随提交即时更新 |
+| **优化建议** | 规则化生成：同场景误判 ≥2 → 专项判别建议（含场景、计数、依据记录）；无用 ≥2 → 输出精简建议；有用 ≥3 → 保持基线建议；未达阈值不生成，无反馈显空状态 |
+| **会话级应用** | 点「应用」写入 `optimized_prompt` 会话副本，后续研判 System Prompt 即用副本；界面标注「会话级 Prompt 优化已应用（模拟，不影响磁盘模板）」，可一键「恢复默认 Prompt」，**磁盘 `triage_prompt.txt` 从不被修改**（单测断言） |
+| **评估层隔离** | 反馈不触发状态迁移、不改研判结果 / 历史 / 统计口径，也**不写入导出文件与历史快照**（评估数据与交付物分离） |
+
+> 反馈与优化副本均为**会话级**：重启应用即恢复默认（不跨会话持久化）。
 
 ## 运行模式
 
@@ -139,14 +155,16 @@ streamlit run alertcopilot/app.py
 
 ```bash
 python -m pytest -q
-# 244 passed（含 AppTest 交互冒烟 15 项）
+# 281 passed（含 AppTest 交互冒烟 19 项）
 ```
 
 ### 浏览器端 e2e（playwright，可选）
 
-覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + 003 映射分区 + 004 智能聚合/上下文 + VS-05 场景 3 非法返回注入（24 + 可选追加断言）：
-真实模型徽标 / 加载态 / 分区结果 / ATT&CK 映射分区 / 上下文丰富区块 / 无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 /
-筛选器选项 ≥4 / 聚合展开→明细→查看→折叠闭环 / 智能组条目与展开（+来源标注、与预埋组并存）；
+覆盖 VS-02/03/04 真实模型链路 + 002 界面回归 + 003 映射分区 + 004 智能聚合/上下文 + 005 反馈入口/空状态
++ VS-05 场景 3 非法返回注入（26 + 可选追加断言）：
+真实模型徽标 / 加载态 / 分区结果 / ATT&CK 映射分区 / 上下文丰富区块 / 反馈入口与面板空状态 /
+无模拟标注 / 确认闭环 / 列表同步 / 顶部统计三数字 / 聚合徽标 / 筛选器选项 ≥4 /
+聚合展开→明细→查看→折叠闭环 / 智能组条目与展开（+来源标注、与预埋组并存）；
 可选 MOCK 链路追加「模拟研判」标注 + 映射固定值断言（ssh → T1110/T1110.001/Credential Access、
 良性 → 占位说明）；可选 INJECT 链路追加
 「非法返回 → parse 错误提示 → 不渲染结果 → 可重试」三项断言（VS-05 场景 3 自动化）。
@@ -157,18 +175,18 @@ python -m pytest -q
 NODE_PATH=$HOME/.workbuddy/binaries/node/workspace/node_modules \
 PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright \
 node scripts/e2e/triage_e2e.cjs
-# 24/24 全绿（SUMMARY 全 ✓：含 003 映射分区、004 上下文区块与智能组 5 项断言）
+# 26/26 全绿（SUMMARY 全 ✓：含 003 映射、004 智能组/上下文、005 反馈入口与空状态）
 
 # 可选：追加 mock 模式断言（模拟研判标注 + 映射固定值，指向另一个 mock 实例）
 MOCK_APP_URL=http://127.0.0.1:8603 \
 node scripts/e2e/triage_e2e.cjs
-# 27/27 全绿
+# 29/29 全绿
 
 # 可选：追加 VS-05 场景 3 非法返回注入断言（指向 MOCK_INJECT_INVALID=1 的 mock 实例）
 # 启动：AI_PROVIDER=mock MOCK_INJECT_INVALID=1 streamlit run alertcopilot/app.py --server.port 8604
 MOCK_APP_URL=http://127.0.0.1:8603 INJECT_APP_URL=http://127.0.0.1:8604 \
 node scripts/e2e/triage_e2e.cjs
-# 30/30 全绿
+# 32/32 全绿
 ```
 
 端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `INJECT_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
@@ -185,6 +203,7 @@ alertcopilot/
 │   ├── attack_map.py         # ATT&CK 精简目录 + by_id/suggest_for + 宽松规范化（003）
 │   ├── smart_grouping.py     # 启发式相似度聚合 + 条目合并（004）
 │   ├── enrichment.py         # 资产重要性/历史行为/威胁情报派生（004）
+│   ├── feedback.py           # 反馈记录/统计/优化建议/会话级 Prompt 副本（005）
 │   ├── grouping.py           # 聚合/过滤/统计纯函数（build_alert_groups/apply_filter/compute_summary）
 │   ├── exports.py            # 导出纯函数（build_export_json / build_export_markdown，零写盘）
 │   └── history.py            # 研判历史快照纯函数（record_history_entry / set_history_confirmed）
@@ -193,12 +212,13 @@ alertcopilot/
 └── data/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
-scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（24 主链路 + MOCK/INJECT 可选追加）
-tests/                        # pytest 用例（244 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK/智能聚合/上下文/AppTest）
+scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（26 主链路 + MOCK/INJECT 可选追加）
+tests/                        # pytest 用例（281 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK/智能聚合/上下文/反馈/AppTest）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
 specs/003-attack-mapping/     # 003 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 specs/004-smart-grouping/     # 004 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
+specs/005-feedback-loop/      # 005 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
 docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话隔离/演进路径）
 .streamlit/config.toml        # Streamlit 基础配置（回环绑定/反代适配）
@@ -235,6 +255,12 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
 | `specs/004-smart-grouping/contracts/` | 智能聚合与上下文派生契约 + 展示/导出/历史契约 | 开发 |
 | `specs/004-smart-grouping/quickstart.md` | VS-401~VS-406 端到端验证场景与验证记录 | 验收/演示 |
 | `specs/004-smart-grouping/tasks.md` | 004 任务清单：5 Phase / 18 任务（+ 实现期补充项） | 项目管理 |
+| `specs/005-feedback-loop/spec.md` | 005 功能规格：2 用户故事 + 9 FR + 6 SC + 边界情况 | 需求/评审 |
+| `specs/005-feedback-loop/research.md` | 005 技术决策 R-501~R-508（会话级沉淀/规则化建议/会话副本/宽松增量） | 开发/架构 |
+| `specs/005-feedback-loop/data-model.md` | FeedbackRecord / FeedbackSummary / PromptSuggestion / OptimizedPrompt | 开发 |
+| `specs/005-feedback-loop/contracts/` | 反馈记录/统计/建议契约 + 展示/应用契约 | 开发 |
+| `specs/005-feedback-loop/quickstart.md` | VS-501~VS-506 端到端验证场景与验证记录 | 验收/演示 |
+| `specs/005-feedback-loop/tasks.md` | 005 任务清单：5 Phase / 19 任务（+ 实现期补充项） | 项目管理 |
 | `docs/AlertCopilot_PRD.docx` | PRD 原始需求输入 | 需求 |
 | `docs/DEPLOYMENT.md` | 部署与多用户指南：局域网/systemd/Nginx 反代/会话隔离/演进路径 | 运维/部署 |
 
@@ -246,14 +272,15 @@ docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话�
 - **AI 编程工具使用记录**：本项目由 WorkBuddy（CodeBuddy）智能体在人类监督下实现——
   规划（spec/plan/tasks）与代码实现（services / app / tests）均由 AI 辅助完成，
   人类负责需求定义（PRD）、关键决策确认（技术栈 / 数据契约 / 002 范围）与最终验收。
-- **实际投入时间**：共约 8 小时，按 PRD 11.2 拆分如下：
-  - 需求与方案确认：约 70 分钟（范围锁定、PRD 基线、001~004 spec 与方案文档）
+- **实际投入时间**：共约 9 小时，按 PRD 11.2 拆分如下：
+  - 需求与方案确认：约 80 分钟（范围锁定、PRD 基线、001~005 spec 与方案文档）
   - 模拟数据准备：约 20 分钟（字段设计、`generate_alerts.py` 生成与校验）
-  - 核心产品开发：约 340 分钟（001 闭环约 150 + 002 筛选/统计/导出/历史/聚合约 90
-    + 003 ATT&CK 映射约 60 + 004 智能聚合/上下文约 40）
-  - 测试与优化：约 70 分钟（pytest 244 用例、playwright e2e 24~30 项、真实模型链路验证、关键 bug 修复）
-  - 整理交付说明：约 25 分钟（README、验证记录表、文档核对回改）
-  > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时，003 增量约 1 小时，004 增量约 1 小时；上表为按活动类别的大致归并。
+  - 核心产品开发：约 385 分钟（001 闭环约 150 + 002 筛选/统计/导出/历史/聚合约 90
+    + 003 ATT&CK 映射约 60 + 004 智能聚合/上下文约 40 + 005 反馈闭环约 45）
+  - 测试与优化：约 80 分钟（pytest 281 用例、playwright e2e 26~32 项、真实模型链路验证、关键 bug 修复）
+  - 整理交付说明：约 30 分钟（README、验证记录表、文档核对回改）
+  > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时，003 增量约 1 小时，004 增量约 1 小时，
+  > 005 增量约 1 小时；上表为按活动类别的大致归并。
 - **未完成项**：
   1. VS-05 场景 3「非法返回注入」的浏览器端自动化已补齐（`INJECT_APP_URL` 链路，单测 + e2e 双覆盖）；
      002 聚合展开链路已补齐浏览器端 e2e（展开→明细→查看→折叠 6 项断言，本文件 §测试），

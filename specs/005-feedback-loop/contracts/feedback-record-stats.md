@@ -34,11 +34,12 @@ generate_suggestions(summary, records)      ──▶ 优化建议清单（实�
 
 | 用例 | 输入 | 期望输出 |
 |---|---|---|
-| 追加记录 | records=[] + useful + ALT-001 | 新列表含 1 条：alert_id=ALT-001、feedback_type=useful、reason、feedback_time（当前时间）、disposition/risk_level/summary 快照、triage_time |
+| 追加记录 | records=[] + useful + ALT-001 | 新列表含 1 条：alert_id=ALT-001、feedback_type=useful、reason、feedback_time（当前时间）、disposition/risk_level/summary 快照、triage_time、**scenario/alert_name 快照** |
 | 追加顺序 | 依次反馈 A、B | records = [A, B]（反馈时间序，F-1） |
 | 幂等 | 同一研判（同 alert_id + 同 triage_time）再提交 | 原样返回（不追加，F-2） |
 | 不同研判可各记 | 重试后再次研判（新 triage_time）再反馈 | 追加第二条（R-506，H-1 先例） |
 | 理由为空 | reason="" | 记录 reason 为空字符串（合法） |
+| 理由超长 | reason 300 字 | 截断到 200 字（MAX_REASON_LEN） |
 | 非法类型 | feedback_type="foo" | 抛 ValueError（枚举严格） |
 | 原列表不变 | records=[A] 追加 B | 返回 [A, B]，调用方传入的 records 未被修改（纯函数） |
 
@@ -85,6 +86,10 @@ generate_suggestions(summary, records)      ──▶ 优化建议清单（实�
 
 > 注：阈值与模板为演示级规则（R-502），SC-504 以「同场景误判 ≥2 生成专项建议」为验收锚点；
 > 其余规则同样可单测。
+>
+> **实现注记（2026-12-01）**：`based_on` 元素格式为 `"{alert_id}@{feedback_time}"`（契约原写
+> 「alert_id + feedback_time」）；建议按规则顺序生成、`suggestion_id` 依次递增（S-1、S-2…）；
+> 同场景误判按 `scenario` 分别生成（多场景命中时生成多条，不合并）。
 
 ## 4. apply_prompt_optimization(base_prompt, suggestions) -> str
 

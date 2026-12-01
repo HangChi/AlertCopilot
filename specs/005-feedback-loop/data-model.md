@@ -14,13 +14,18 @@ AttackTechnique / AttackMapping / SmartGroup / EnrichmentContext）本阶段**�
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | alert_id | string | 被反馈告警 ID（如 ALT-001） |
+| alert_name | string | 被反馈告警名称快照（面板展示用） |
+| scenario | string | **被反馈告警场景快照**（`generate_suggestions` 的「同场景误判」聚合依赖，实现期补充字段） |
 | feedback_type | string | 固定枚举：`useful`（有用）/ `useless`（无用）/ `misjudged`（误判） |
-| reason | string | 可选理由（≤200 字；空则省略或空字符串） |
+| reason | string | 可选理由（≤200 字，超长截断；空则空字符串） |
 | feedback_time | string | 反馈时间 `YYYY-MM-DD HH:MM:SS` |
 | disposition | string | AI 建议快照（TriageResult.disposition） |
 | risk_level | string | AI 建议快照（TriageResult.risk_level） |
 | summary | string | AI 建议快照（TriageResult.summary） |
 | triage_time | string | 被反馈研判的研判时间（幂等判定键，R-506） |
+
+> 实现注记（2026-12-01）：原表未列 `scenario` / `alert_name`；`scenario` 为 tasks.md T505 明确要求的
+> 补充字段（建议生成按场景聚合），`alert_name` 供反馈记录面板展示。两者均为记录时快照。
 
 **不变量**：
 - F-1：`feedback_records` 追加式（record_feedback 返回新列表，原列表不变；不覆盖/不删除/不重排）。
