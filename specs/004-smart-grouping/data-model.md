@@ -111,7 +111,7 @@ AttackTechnique / AttackMapping）本阶段**只读复用，不做结构性变�
 |---|---|---|
 | `expanded_smart_groups` | set[str] | 展开的智能组主告警 alert_id 集合（与 `expanded_groups` 并存，002 键不变） |
 
-001/002/003 既有键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_error`、
+001/002/003 既有键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_errors`、
 `provider_mode`、`severity_filter`、`expanded_groups`、`triage_history`）语义不变，004 只读复用。
 
 ## 5. 明确不做哪些变更

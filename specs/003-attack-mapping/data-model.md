@@ -114,7 +114,7 @@ T1078.001 / T1078.004 / T1046 等，约 6~8 条），非完整 ATT&CK 全量库�
 ## 4. 会话键约定（无新增）
 
 **无新增会话键**。`attack_techniques` 随 `triage_results[alert_id]` 结果 dict 存储与读取；
-001/002 既有会话键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_error`、
+001/002 既有会话键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_errors`、
 `provider_mode`、`severity_filter`、`expanded_groups`、`triage_history`）语义不变，003 只读复用。
 
 ## 5. 明确不做哪些变更

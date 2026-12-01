@@ -91,7 +91,7 @@ AttackTechnique / AttackMapping / SmartGroup / EnrichmentContext）本阶段**�
 | `feedback_records` | list[dict] | 反馈记录（追加式，F-1~F-3） |
 | `optimized_prompt` | string | 会话级优化 Prompt 副本（存在时生效，F-7~F-9） |
 
-001/002/003/004 既有键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_error`、
+001/002/003/004 既有键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_errors`、
 `provider_mode`、`severity_filter`、`expanded_groups`、`triage_history`、`expanded_smart_groups`）
 语义不变，005 只读复用。
 

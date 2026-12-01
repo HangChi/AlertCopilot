@@ -85,7 +85,7 @@ alerts(30) ──build_alert_groups──▶ 24 展示条目（20 普通 + 4 聚
 | `expanded_groups` | set[str] | 展开的聚合组主告警 alert_id 集合 |
 | `triage_history` | list[dict] | 研判历史快照（追加式） |
 
-001 既有键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_error`、
+001 既有键（`alerts`、`states`、`triage_results`、`current_alert_id`、`ai_errors`、
 `provider_mode`）语义不变，002 只读复用。
 
 ## 5. 明确不做哪些变更

@@ -42,6 +42,13 @@
 2. 生产环境优先用进程级环境变量 / systemd `EnvironmentFile`（见 §4），避免 `.env` 落在可被读取的目录。
 3. 换供应商 = 改 `LLM_BASE_URL` + `LLM_MODEL` + `LLM_API_KEY`，业务代码零改动（适配层不锁供应商）。
 
+> **配置缺失的降级行为（2026-12-02 起）**：`AI_PROVIDER=real` 但缺 `LLM_API_KEY` 时，应用**不会崩**，
+> 而是自动**降级为 Mock**，并在页面顶部提示「真实模型配置不可用（原因），已自动降级为模拟研判」，
+> 右上角模式胶囊同步显示「模拟研判」。
+>
+> 好处是演示不中断；代价是**配置错误不会让服务起不来**。因此上线验收必须看页面胶囊，
+> 不能只看 `systemctl status` 是 active（见 §7 第 2 项）。
+
 ---
 
 ## 3. 局域网共享（快速团队演示）
@@ -218,14 +225,18 @@ CMD ["python", "-m", "streamlit", "run", "alertcopilot/app.py", \
 
 1. `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8501` → `200`。
 2. 浏览器打开，顶部模式标注与 `AI_PROVIDER` 一致（real 显示「真实模型研判」）。
+   若显示「已自动降级为模拟研判」→ 说明 Key/BaseURL 未生效，**必须修好再验收**（服务本身是 active 的）。
 3. 两个浏览器（隐身/不同设备）同时操作：筛选、展开、研判互不影响 → 会话隔离生效。
 4. 触发一次研判：真实模型延迟约 10s（2026-12-01 实测），确认加载态与结果渲染正常。
 5. （可选）重启 systemd 单元：`sudo systemctl restart alertcopilot`，确认自启与数据加载正常。
+6. （可选）确认只读加固生效：`sudo systemctl show alertcopilot -p ReadOnlyPaths`，
+   且应用运行期间 `find /opt/alertcopilot -newer /opt/alertcopilot/app.py -type f` 无新增落盘文件。
 
 ---
 
 ## 8. 已知边界（与 README 一致）
 
 - 数据为 30 条固定模拟告警，**只读共享**；多用户不写数据、不共享研判历史（会话级）。
+- 配置缺失会**降级为 Mock**（界面有提示），因此健康检查要看「模式胶囊」而非仅看进程存活。
 - 无内置账号体系；公网部署必须叠加反代鉴权。
 - 单进程部署即可支撑演示规模；如需水平扩展，Streamlit 多实例 + Nginx 负载均衡（会话亲和性 cookie `streamlit_server`）为演进方向。

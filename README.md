@@ -138,8 +138,12 @@ streamlit run alertcopilot/app.py
 | `mock`（默认，未设置时） | 不发起网络请求，按场景规则生成差异化结果；界面标注「模拟研判」 |
 | `real` | 调用真实模型，需配置 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` |
 
-真实模式失败（配置缺失 / 网络 / 超时 / 返回不合法）时，页面给出分类错误提示并提供重试入口，
-**绝不伪装成研判成功**（FR-008）。
+真实模式失败时按性质分两类处理，**绝不伪装成研判成功**（FR-008）：
+
+| 失败类型 | 行为 |
+|---|---|
+| **配置缺失**（`real` 但无 Key） | 启动即降级为 Mock，页面顶部显式提示「真实模型配置不可用（原因），已自动降级为模拟研判」，模式胶囊同步为「模拟研判」；补齐环境变量后下一次研判即恢复 |
+| **运行期失败**（网络 / 超时 / 返回非法） | 结果区给出分类错误提示（config / network / parse）+ 重试入口；状态置 `failed`，上一轮结论标记「已失效」并指向研判历史快照（不冒充当前结论） |
 
 ## 数据说明
 
@@ -168,20 +172,28 @@ streamlit run alertcopilot/app.py
 
 ## 告警处理状态机
 
-```
-待研判 pending ──start_triage──▶ 分析中 analyzing ──triage_success──▶ 待人工确认 review
-      ▲                              │                                      │
-      │                              └──triage_failed──▶ 分析失败 failed    │
-      │                                    │  ▲                           │
-      └──────────start_triage──────────────┘  │                            ▼
-                                          （重试）                       已确认 confirmed（幂等）
-```
+唯一入口是 `alert_service.transition(current, action)`，非法迁移直接抛 `ValueError`；
+界面不得直接改 `states`。
+
+| 当前 | 动作 | 下一状态 | 说明 |
+|---|---|---|---|
+| pending | start_triage | analyzing | 发起研判 |
+| analyzing | triage_success | review | 通过校验，等待人工确认 |
+| analyzing | triage_failed | failed | 调用/解析/校验失败 |
+| review | confirm | confirmed | 人工确认 |
+| review | start_triage | analyzing | 重新研判（新结果覆盖旧结果） |
+| confirmed | confirm | confirmed | 幂等，无副作用（FR-007） |
+| confirmed | start_triage | analyzing | 已确认后重研：结果回 `review` 需**重新确认**；历史旧快照保留 ✅ |
+| failed | start_triage | analyzing | 失败重试（FR-008） |
+
+> 重研不继承确认状态：新结论可能推翻原判断，沿用旧确认等于让未复核的结果自动生效。
+> 任何未预期异常都会兜底置 `failed` 并给出提示，不会把状态卡在「研判中」。
 
 ## 测试
 
 ```bash
 python -m pytest -q
-# 281 passed（含 AppTest 交互冒烟 19 项）
+# 295 passed（含 AppTest 交互冒烟 25 项）
 ```
 
 ### 浏览器端 e2e（playwright，可选）
@@ -218,6 +230,16 @@ node scripts/e2e/triage_e2e.cjs
 
 端口与浏览器路径可通过环境变量 `APP_URL` / `MOCK_APP_URL` / `INJECT_APP_URL` / `CHROME_EXEC` 覆盖；未设置 `CHROME_EXEC` 时脚本会自动从 ms-playwright 缓存探测 chrome-headless-shell，详见脚本头部注释。
 
+## 工程规范与质量门禁
+
+- **提交前**：`python -m pytest -q` 全绿（当前 295）；改了界面再跑一次 `streamlit run` 冒烟。
+- **编码规范**：`docs/CODE-STANDARDS.md`，附录 A 是十条一票否决（services 层禁止 import streamlit、
+  渲染前必须校验、动态 widget key 必须含唯一序号、组件内禁止内联 hex 等）。
+- **Review**：按 `docs/REVIEW-CHECKLIST.md` 走，其中 §9「历史事故回归清单」逐条对照——
+  那 6 条都是单测抓不到、点两下才暴露的问题。
+- **架构与扩展**：`docs/ARCHITECTURE.md`（加场景 / 加 ATT&CK 技术 / 加反馈规则 / 换供应商分别动哪里）。
+- **变更记录**：`CHANGELOG.md`。
+
 ## 目录结构
 
 ```
@@ -241,14 +263,18 @@ alertcopilot/
     └── alerts.json           # 模拟告警（生成产物）
 scripts/generate_alerts.py    # 数据生成脚本
 scripts/e2e/triage_e2e.cjs    # playwright 端到端验证（29 主链路 + MOCK/INJECT 可选追加）
-tests/                        # pytest 用例（281 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK/智能聚合/上下文/反馈/AppTest）
+tests/                        # pytest 用例（295 个：数据/状态机/AI 校验/聚合/导出历史/ATT&CK/智能聚合/上下文/反馈/渲染转义/AppTest）
 specs/001-soc-alert-triage/   # 001 特性文档（spec/plan/research/data-model/contracts/quickstart/tasks/checklists）
 specs/002-enhancements/       # 002 特性文档（spec/plan/tasks/quickstart + 001 修订对照）
 specs/003-attack-mapping/     # 003 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 specs/004-smart-grouping/     # 004 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 specs/005-feedback-loop/      # 005 特性文档（spec/research/data-model/contracts/quickstart/tasks/checklists）
 docs/AlertCopilot_PRD.docx    # 项目必需文档（PRD 原始需求）
+docs/ARCHITECTURE.md          # 架构说明：分层/数据流/会话键/不变量/扩展点
+docs/CODE-STANDARDS.md        # 代码规范（含一票否决清单）
+docs/REVIEW-CHECKLIST.md      # Review 检查清单（含历史事故回归）
 docs/DEPLOYMENT.md            # 部署与多用户指南（systemd/Nginx/会话隔离/演进路径）
+CHANGELOG.md                  # 版本变更记录
 design/                       # 界面设计交付：高保真 HTML 原型 + 设计规范 + 原型构建脚本
 .streamlit/config.toml        # Streamlit 基础配置（回环绑定/反代适配/深色主题令牌）
 ```
@@ -292,6 +318,10 @@ design/                       # 界面设计交付：高保真 HTML 原型 + 设
 | `specs/005-feedback-loop/tasks.md` | 005 任务清单：5 Phase / 19 任务（+ 实现期补充项） | 项目管理 |
 | `docs/AlertCopilot_PRD.docx` | PRD 原始需求输入 | 需求 |
 | `docs/DEPLOYMENT.md` | 部署与多用户指南：局域网/systemd/Nginx 反代/会话隔离/演进路径 | 运维/部署 |
+| `docs/ARCHITECTURE.md` | 分层与模块职责、三条数据流、会话键、不变量、扩展点 | 开发/架构 |
+| `docs/CODE-STANDARDS.md` | 编码规范：分层/命名/类型/异常/Streamlit 专项/AI 合规/测试/提交 + 十条一票否决 | 开发/评审 |
+| `docs/REVIEW-CHECKLIST.md` | Review 清单：改动类型路由表、分区检查项、历史事故回归、结论模板 | 开发/评审 |
+| `CHANGELOG.md` | 版本变更记录：001~005 交付、界面迭代、2026-12-02 审查修复 | 全员 |
 
 另见 `docs/AlertCopilot_PRD.docx`（PRD 原始需求输入）。
 
@@ -306,7 +336,7 @@ design/                       # 界面设计交付：高保真 HTML 原型 + 设
   - 模拟数据准备：约 20 分钟（字段设计、`generate_alerts.py` 生成与校验）
   - 核心产品开发：约 385 分钟（001 闭环约 150 + 002 筛选/统计/导出/历史/聚合约 90
     + 003 ATT&CK 映射约 60 + 004 智能聚合/上下文约 40 + 005 反馈闭环约 45）
-  - 测试与优化：约 80 分钟（pytest 281 用例、playwright e2e 29~35 项、真实模型链路验证、关键 bug 修复）
+  - 测试与优化：约 80 分钟（pytest 295 用例、playwright e2e 29~35 项、真实模型链路验证、关键 bug 修复）
   - 整理交付说明：约 30 分钟（README、验证记录表、文档核对回改）
   > 注：001 文档 + 实现约 4 小时，002 增量约 2 小时，003 增量约 1 小时，004 增量约 1 小时，
   > 005 增量约 1 小时；上表为按活动类别的大致归并。
