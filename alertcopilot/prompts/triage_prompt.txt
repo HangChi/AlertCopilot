@@ -10,6 +10,15 @@
   "evidence": ["直接证据，必须是输入中实际存在的字段/日志"],
   "uncertainties": ["信息缺口与不确定项，可为空数组"],
   "recommendations": ["处置建议，以核查、观察、人工审批为主；不得建议直接封禁、隔离或删除"],
+  "attack_techniques": [
+    {
+      "technique_id": "MITRE ATT&CK 技术 ID，如 T1110 或子技术 T1110.001",
+      "tactic": "战术阶段英文名，如 Credential Access",
+      "name": "技术英文名，如 Brute Force",
+      "confidence": "high | medium | low（对该技术匹配的把握，不是风险等级）",
+      "description": "一句话中文说明该技术为何适用"
+    }
+  ],
   "reliability_note": "可选：说明置信度与假设"
 }
 
@@ -18,3 +27,5 @@
 2. evidence 只放输入中直接可见的证据；推断内容放入 uncertainties 或 summary 并明确标注为推断。
 3. 证据不足时 disposition 必须为 insufficient_evidence，risk_level 为 UNKNOWN 或保守等级。
 4. 只输出 JSON，不要任何 Markdown 围栏、注释或额外文字。
+5. attack_techniques 为可选数组：仅在行为明确对应已知 ATT&CK 技术时输出（0~3 条）；
+   良性行为（如常规登录）输出空数组 []，不得为凑数硬映射；不得编造不存在的技术 ID。

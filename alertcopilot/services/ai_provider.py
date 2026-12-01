@@ -21,6 +21,8 @@ import urllib.request
 from pathlib import Path
 from typing import Final, Protocol
 
+from .attack_map import normalize_techniques, suggest_for
+
 # ── 合法枚举（contracts/ai-provider.md §3）──
 VALID_DISPOSITIONS: Final = ("suspicious", "benign_likely", "insufficient_evidence")
 VALID_RISK_LEVELS: Final = ("HIGH", "MEDIUM", "LOW", "UNKNOWN")
@@ -28,6 +30,13 @@ VALID_RISK_LEVELS: Final = ("HIGH", "MEDIUM", "LOW", "UNKNOWN")
 DEFAULT_BASE_URL: Final = "https://api.openai.com/v1"
 DEFAULT_MODEL: Final = ""  # 未指定时交由供应商默认
 DEFAULT_TIMEOUT: Final = 30  # 秒
+
+# Mock 映射置信度（R-304）：强特征场景 high，中等特征场景 medium（契约 §3 行为用例表）
+MOCK_TECHNIQUE_CONFIDENCE: Final[dict[str, str]] = {
+    "ssh_bruteforce": "high",
+    "anomalous_login": "medium",
+    "port_scan": "medium",
+}
 
 
 class AIError(Exception):
@@ -90,6 +99,26 @@ def _parse_content(content: str) -> dict:
     if not isinstance(parsed, dict):
         raise AIError("返回内容不是 JSON 对象")
     return parsed
+
+
+def _mock_attack_techniques(scenario: object) -> list[dict]:
+    """Mock 按场景生成固定 ATT&CK 映射（契约 attack-map-normalize.md §3，FR-304）。
+
+    映射来自内置目录（suggest_for），保证与真实模式同结构同字段；无映射场景返回 []。
+    """
+    confidence = MOCK_TECHNIQUE_CONFIDENCE.get(scenario if isinstance(scenario, str) else "")
+    if confidence is None:
+        return []
+    return [
+        {
+            "technique_id": technique["technique_id"],
+            "tactic": technique["tactic"],
+            "name": technique["name"],
+            "confidence": confidence,
+            "description": technique["description"],
+        }
+        for technique in suggest_for(scenario)
+    ]
 
 
 def validate_triage_result(raw: dict, expected_alert_id: str) -> dict:
@@ -199,7 +228,11 @@ class RealProvider:
             raise AIError("AI 服务返回结构缺失 choices/message/content") from exc
 
         parsed = _parse_content(content)
-        return validate_triage_result(parsed, expected_alert_id=alert["alert_id"])
+        validated = validate_triage_result(parsed, expected_alert_id=alert["alert_id"])
+        # 003 T309：映射字段宽松规范化（大小写/补零/未知 ID 过滤），不影响核心字段校验（R-301）
+        if "attack_techniques" in validated:
+            validated["attack_techniques"] = normalize_techniques(validated["attack_techniques"])
+        return validated
 
 
 class MockProvider:
@@ -255,6 +288,8 @@ class MockProvider:
                     "联系数据源确认日志缺失原因并补全后重新研判",
                     "人工查看原始告警与关联事件后再做处置",
                 ],
+                # 证据不足不硬映射攻击技术（spec Edge Case：不伪装成功）
+                "attack_techniques": [],
             }
 
         if scenario == "ssh_bruteforce":
@@ -287,6 +322,7 @@ class MockProvider:
                     "确认账号 {} 是否存在弱口令或泄露风险".format(context.get("user_name", "未知")),
                     "如为外网来源，建议限制 SSH 来源并启用登录限速",
                 ],
+                "attack_techniques": _mock_attack_techniques(scenario),
             }
 
         if scenario == "anomalous_login":
@@ -310,6 +346,7 @@ class MockProvider:
                     "结合登录后的行为（提权/批量读取）进一步判断",
                     "必要时启用二次验证并观察后续登录",
                 ],
+                "attack_techniques": _mock_attack_techniques(scenario),
             }
 
         if scenario == "port_scan":
@@ -339,6 +376,7 @@ class MockProvider:
                     "观察后续是否出现利用性告警（异常登录/命令执行）",
                     "对扫描源进行临时封禁需经人工审批",
                 ],
+                "attack_techniques": _mock_attack_techniques(scenario),
             }
 
         if scenario == "normal_login":
@@ -360,6 +398,8 @@ class MockProvider:
                     "无需立即处置，保持常规监控",
                     "如后续出现该账号异常行为再升级研判",
                 ],
+                # 良性场景：不硬映射攻击技术（spec Edge Case 决策，M-3）
+                "attack_techniques": _mock_attack_techniques(scenario),
             }
 
         # duplicate：信息不足以独立定性，建议聚合参考
@@ -379,6 +419,8 @@ class MockProvider:
                 "按源/目标聚合后重新研判，避免重复告警干扰优先级",
                 "如涉及新增信息（新端口/新失败次数）则单独升级研判",
             ],
+            # 重复告警不单独映射技术（spec Edge Case）
+            "attack_techniques": _mock_attack_techniques(scenario),
         }
 
 
