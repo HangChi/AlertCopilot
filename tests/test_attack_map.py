@@ -279,3 +279,10 @@ def test_catalog_covers_all_fixed_scenarios():
 def test_catalog_size_is_curated_not_full():
     """精简目录：6~12 条（spec Assumptions：非完整 ATT&CK 全量库）。"""
     assert 6 <= len(ATTACK_TECHNIQUES) <= 12
+
+
+def test_confidence_labels_single_source():
+    """置信度展示名单一来源：导出与界面共用 attack_map，避免两处各写一份后漂移（O3）。"""
+    from alertcopilot.services import attack_map, exports
+
+    assert exports.CONFIDENCE_LABELS is attack_map.CONFIDENCE_LABELS

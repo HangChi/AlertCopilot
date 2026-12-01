@@ -22,6 +22,9 @@ from typing import Final
 VALID_CONFIDENCES: Final = ("high", "medium", "low")
 DEFAULT_CONFIDENCE: Final = "medium"
 
+# 置信度展示名（单一来源：app 映射卡片与 exports Markdown 共用，勿再各定义一份）
+CONFIDENCE_LABELS: Final[dict[str, str]] = {"high": "高", "medium": "中", "low": "低"}
+
 # 技术 ID 规范化正则：T + 1~4 位数字 + 可选 . + 1~3 位数字
 _ID_PATTERN: Final = re.compile(r"^T(\d{1,4})(?:\.(\d{1,3}))?$")
 

@@ -8,7 +8,7 @@
 ```text
 build_alert_groups(alerts) ──▶ groups + 普通告警
 apply_filter(entries, severity_filter) ──▶ 过滤后条目
-compute_summary(alerts, states, entries) ──▶ {total, high, pending}
+compute_summary(states, entries) ──▶ {total, high, pending}
 ```
 
 **必须先聚合、后过滤、再统计**；任何改变该顺序的实现都违反本契约。
@@ -64,9 +64,11 @@ G-3（alert_id 单组出现）、G-4（引用无效→普通条目 + 标记）�
 > （MEDIUM 4：ALT-025/028/029/030、LOW 2：ALT-026/027）折叠后不再按自身 severity 单独占位；
 > 原始 30 条分布（17/10）仅存在于未聚合基线。顺序契约「先聚合再过滤」保证此口径成立。
 
-## 3. compute_summary(alerts, states, entries) -> {total, high, pending}
+## 3. compute_summary(states, entries) -> {total, high, pending}
 
-输入：原始 alerts、states、**过滤后** entries。输出：统计 dict。
+输入：states、**过滤后** entries。输出：统计 dict。
+
+> 2026-12-02：原签名带未使用的 `alerts` 参数，易被误解为「统计走全量」，已移除。
 
 | 字段 | 口径 |
 |---|---|

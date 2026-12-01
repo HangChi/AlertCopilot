@@ -101,7 +101,7 @@
 
 **跑一遍**：
 ```bash
-pytest -q                       # 基线 294 passed
+pytest -q                       # 基线 295 passed
 streamlit run alertcopilot/app.py   # 至少点一遍改动的路径
 ```
 
@@ -121,7 +121,7 @@ streamlit run alertcopilot/app.py   # 至少点一遍改动的路径
 ## 7. 文档同步
 
 - [ ] 🔴 契约改了 → code 同步；code 改了 → 契约同步（二者必须同一次提交）
-- [ ] 🔴 用例总数变了 → README 的「294 个用例」及分项同步更新
+- [ ] 🔴 用例总数变了 → README 的「295 个用例」及分项同步更新
 - [ ] 🔴 统计锚点变了（30 条原始 / 24 展示条目 / 20 智能组 / HIGH 3）→ spec + 测试 + README 三处对齐
 - [ ] 🟡 新增 `session_state` 键记入 data-model
 - [ ] 🟡 模块 docstring 的「对外 API」清单包含新函数

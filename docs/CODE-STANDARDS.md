@@ -89,8 +89,8 @@ data/alerts.json、prompts/    ← 数据层：只读，不写盘
 
 🟡 **禁止用中文拼音或缩写命名**（`gaojing`、`tj_res`）。
 🟡 **同义不同名视为缺陷**：同一概念在界面、导出、契约里必须用同一个 key 与同一个中文标签。
-现状里 `CONFIDENCE_LABELS` 在 `app.py` 与 `exports.py` 各定义一份——属已知重复，改动时同步两处，
-或后续合并到 `attack_map.py`。
+置信度展示名 `CONFIDENCE_LABELS` 2026-12-02 已合并到 `attack_map.py` 单一来源
+（app / exports 均 import，`test_confidence_labels_single_source` 用 `is` 断言防再分叉）。
 
 ---
 
@@ -244,7 +244,7 @@ def _cached_groups(alerts: tuple) -> tuple: ...
 | 契约里的示例若写错（如某个组 master 告警 ID），发现即回改，不要「代码跟着错的契约写」 | 🟡 |
 | 新增 session_state 键要记入 spec 的 data-model | 🟡 |
 
-现状提醒：README 写「294 个用例」，003/004/005 的 spec 各自记录了当时的数字。**改测试数量就顺手改 README**，
+现状提醒：README 写「295 个用例」，003/004/005 的 spec 各自记录了当时的数字。**改测试数量就顺手改 README**，
 这是本项目最容易过期的一句话。
 
 ---

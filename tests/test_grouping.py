@@ -212,7 +212,7 @@ def test_summary_initial_all(alerts, built):
     """初始全 pending、filter=all：{total:24, high:3, pending:24}（实测口径）。"""
     entries, _, _ = built
     states = {a["alert_id"]: PENDING for a in alerts}
-    assert compute_summary(alerts, states, apply_filter(entries, "all")) == {
+    assert compute_summary(states, apply_filter(entries, "all")) == {
         "total": 24,
         "high": 3,
         "pending": 24,
@@ -223,7 +223,7 @@ def test_summary_initial_high(alerts, built):
     """初始全 pending、filter=HIGH：{total:3, high:3, pending:3}。"""
     entries, _, _ = built
     states = {a["alert_id"]: PENDING for a in alerts}
-    assert compute_summary(alerts, states, apply_filter(entries, "HIGH")) == {
+    assert compute_summary(states, apply_filter(entries, "HIGH")) == {
         "total": 3,
         "high": 3,
         "pending": 3,
@@ -235,7 +235,7 @@ def test_summary_after_triage(alerts, built):
     entries, _, _ = built
     states = {a["alert_id"]: PENDING for a in alerts}
     states["ALT-001"] = "review"
-    summary = compute_summary(alerts, states, apply_filter(entries, "all"))
+    summary = compute_summary(states, apply_filter(entries, "all"))
     assert summary["total"] == 24
     assert summary["pending"] == 23
 
@@ -245,7 +245,7 @@ def test_summary_after_confirm(alerts, built):
     entries, _, _ = built
     states = {a["alert_id"]: PENDING for a in alerts}
     states["ALT-001"] = "confirmed"
-    summary = compute_summary(alerts, states, apply_filter(entries, "all"))
+    summary = compute_summary(states, apply_filter(entries, "all"))
     assert summary == {"total": 24, "high": 3, "pending": 23}
 
 
@@ -254,7 +254,7 @@ def test_summary_duplicate_not_counted(alerts, built):
     entries, _, _ = built
     states = {a["alert_id"]: PENDING for a in alerts}
     states["ALT-027"] = "review"  # 组内重复告警单独 review
-    summary = compute_summary(alerts, states, apply_filter(entries, "all"))
+    summary = compute_summary(states, apply_filter(entries, "all"))
     assert summary["pending"] == 24  # 主告警 ALT-001 仍 pending
 
 
@@ -263,5 +263,5 @@ def test_summary_master_state_counts(alerts, built):
     entries, _, _ = built
     states = {a["alert_id"]: PENDING for a in alerts}
     states["ALT-001"] = "review"
-    summary = compute_summary(alerts, states, apply_filter(entries, "all"))
+    summary = compute_summary(states, apply_filter(entries, "all"))
     assert summary["pending"] == 23

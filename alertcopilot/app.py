@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import streamlit as st
 
@@ -33,7 +33,7 @@ from alertcopilot.services.alert_service import (
     new_state_map,
     transition,
 )
-from alertcopilot.services.attack_map import by_id
+from alertcopilot.services.attack_map import CONFIDENCE_LABELS, by_id
 from alertcopilot.services.enrichment import asset_importance_label, threat_intel_label
 from alertcopilot.services.exports import (
     DISPOSITION_LABELS,
@@ -69,8 +69,7 @@ DISPOSITION_TONES = {
     "insufficient_evidence": "unk",
 }
 
-# ATT&CK 映射置信度展示名（003 / R-304：模型自评，独立于 risk_level）
-CONFIDENCE_LABELS = {"high": "高", "medium": "中", "low": "低"}
+# ATT&CK 映射置信度展示名：单一来源在 attack_map.CONFIDENCE_LABELS（与导出共用）
 # 置信度 → 三段刻度（右侧微型刻度，避免只能靠文字判断）
 CONFIDENCE_LEVELS = {"high": 3, "medium": 2, "low": 1}
 
@@ -322,7 +321,7 @@ def render_pipeline() -> tuple[list, dict, dict]:
             severity_filter = render_filter()
 
         filtered = apply_filter(entries, severity_filter)
-        summary = compute_summary(alerts, states, filtered)
+        summary = compute_summary(states, filtered)
 
         with col_stats:
             render_stats(summary)
@@ -368,12 +367,16 @@ def render_alert_list(filtered: list, groups: dict) -> None:
         severities.append(severity)
         # 紧凑元数据行：IP · 等级 · 状态。等级文字本身即风险语义（红/橙/绿为其强化），
         # 不再重复写「风险」二字——1280 宽度下多这两个字会把「状态」挤出列外。
+        # IP/等级/状态虽来自受控 JSON，仍统一 escape：与全仓库 HTML 输出约定一致，
+        # 也让「这份数据将来换成外部来源」时不必回头补漏。
         status_rows.append(
             "{} · <span class='sev-tag s-{}'>{}</span> · 状态 **{}**".format(
-                entry["master"]["source_ip"] if "master" in entry else entry["source_ip"],
-                severity,
-                severity,
-                state_label,
+                html.escape(
+                    str(entry["master"]["source_ip"] if "master" in entry else entry["source_ip"])
+                ),
+                html.escape(str(severity)),
+                html.escape(str(severity)),
+                html.escape(str(state_label)),
             )
         )
 
@@ -762,6 +765,30 @@ def _latest_triage_time(alert_id: str) -> str:
     return ""
 
 
+_TRIAGE_TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def _next_triage_time(alert_id: str) -> str:
+    """生成本次研判时间，并保证与**同一告警**的历史研判不重复（Y7）。
+
+    反馈幂等键是 `alert_id + triage_time`（005 契约，秒级）。同一秒内重复研判会产生
+    相同键，新研判会被判成「已反馈」，分析师无法为它打分。此处冲突时顺延 1 秒：
+
+    - 只影响本会话展示的研判时间（最多领先真实时间数秒），不伪造结论
+    - 不改契约键语义，避免牵动 005 的纯函数、导出格式与既有测试
+    - 按 alert_id 分别判重：不同告警同秒研判本来就互不影响
+    """
+    used = {
+        entry.get("triage_time")
+        for entry in st.session_state.triage_history
+        if isinstance(entry, dict) and entry.get("alert_id") == alert_id
+    }
+    stamp = datetime.now().replace(microsecond=0)
+    while stamp.strftime(_TRIAGE_TIME_FORMAT) in used:
+        stamp += timedelta(seconds=1)
+    return stamp.strftime(_TRIAGE_TIME_FORMAT)
+
+
 def _feedback_for(alert_id: str, triage_time: str) -> dict | None:
     """查找该研判实例已有的反馈（同 alert_id + 同 triage_time）。"""
     for record in reversed(st.session_state.feedback_records):
@@ -1103,7 +1130,7 @@ def do_triage(alert: dict) -> None:
             st.session_state.triage_history,
             alert,
             result,
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            _next_triage_time(alert_id),
         )
     except (AIError, AIValidationError) as exc:
         _mark_triage_failed(alert_id, exc.kind, str(exc))

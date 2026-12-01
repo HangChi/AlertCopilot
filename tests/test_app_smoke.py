@@ -479,10 +479,13 @@ def test_feedback_reason_resets_after_retriage(monkeypatch):
     _click_button(at, "👍 有用")
     assert "已反馈" in _all_text(at)
 
-    # 幂等键是 alert_id + triage_time（秒级）：同秒内「研判→反馈→重研」会复用同一时间戳，
-    # 新研判会被误判为已反馈。此处把旧反馈回填为更早的研判实例（真实使用间隔远大于 1s）
-    at.session_state["feedback_records"][0]["triage_time"] = "2026-01-01 00:00:00"
+    # 幂等键是 alert_id + triage_time（秒级）：同秒内「研判→反馈→重研」若复用同一时间戳，
+    # 新研判会被误判为已反馈。Y7 修复后 _next_triage_time 保证同一告警时间戳不重复。
     _click_button(at, "重新研判")
+    times = [
+        h["triage_time"] for h in at.session_state["triage_history"] if h["alert_id"] == "ALT-001"
+    ]
+    assert len(times) == len(set(times)), "同一告警的研判时间必须唯一（反馈幂等键）"
     assert len(at.text_input) == 1  # 新一次研判重新出现理由框
     assert at.text_input[0].value == ""
 

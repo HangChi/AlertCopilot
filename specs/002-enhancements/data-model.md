@@ -51,7 +51,7 @@
 | StatSummary | dict | 实时计算：`total`（过滤后条目数，聚合计 1）、`high`（过滤后 HIGH 数）、`pending`（过滤后 states=pending 数） |
 
 **不变量**：
-- S-1：`StatSummary` 每次渲染由 `compute_summary(alerts, states, entries)` 实时派生，无缓存
+- S-1：`StatSummary` 每次渲染由 `compute_summary(states, entries)` 实时派生，无缓存
   （`entries` 为**过滤后**展示条目，与 contracts/grouping-filter-stats.md §3 一致）。
 - S-2：`total` = 过滤后列表条目数 = 普通告警通过数 + 聚合条目通过数（FR-103）。
 - S-3：`high` = 过滤后条目中 original_severity=HIGH 的数量（含聚合条目按其主告警判定）。

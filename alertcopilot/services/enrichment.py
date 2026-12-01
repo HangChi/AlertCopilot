@@ -61,10 +61,12 @@ def _parse_time(alert: dict) -> datetime | None:
 
 
 def _history_count(alert: dict, all_alerts: list[dict]) -> int:
-    """统计同来源（或同用户）近 HISTORY_WINDOW_MIN 分钟内的告警数（含自身，E-4）。
+    """统计近 HISTORY_WINDOW_MIN 分钟内同来源告警数（含自身，E-4）。
 
-    口径与智能聚合独立：不排除 duplicate 告警（重复告警同样是「该来源在活动」的证据）。
-    时间不可解析时退化为「同来源全量计数」；全空时返回 1（自身）。
+    - 主口径：同 `source_ip`；`source_ip` 缺失时退化为同 `context.user_name`
+      （正常加载的告警必有 source_ip，此回退只服务手工构造/测试样本）
+    - 与智能聚合独立：不排除 duplicate 告警（重复告警同样是「该来源在活动」的证据）
+    - 时间不可解析时退化为「同来源全量计数」；全空时返回 1（自身）
     """
     anchor = _parse_time(alert)
     window = timedelta(minutes=HISTORY_WINDOW_MIN)

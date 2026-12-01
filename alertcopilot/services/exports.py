@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 
+from .attack_map import CONFIDENCE_LABELS
 from .enrichment import asset_importance_label, threat_intel_label
 
 # 导出字段顺序（与界面展示一致，契约 §1；列表字段逐项）
@@ -39,7 +40,6 @@ LIST_TITLES = {
 # 003：ATT&CK 映射分区（FR-308 / contracts/attack-map-display-export-history.md §2.2）
 ATTACK_SECTION_TITLE = "ATT&CK 技术映射"
 ATTACK_EMPTY_NOTE = "未匹配到已知 ATT&CK 技术。"
-CONFIDENCE_LABELS = {"high": "高", "medium": "中", "low": "低"}
 
 # 004：上下文丰富分区（FR-409 / contracts/enrichment-display-export-history.md §2.2）
 ENRICHMENT_SECTION_TITLE = "上下文丰富"

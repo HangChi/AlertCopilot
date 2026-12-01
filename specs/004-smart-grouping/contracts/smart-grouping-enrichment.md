@@ -10,7 +10,7 @@ build_alert_groups(alerts)          ──▶ 预埋组 entries（002，不变�
 build_smart_groups(alerts, 60)      ──▶ 智能组（004 新增，独立构建）
 合并为展示条目：预埋组条目 + 智能组条目 + 普通条目
 apply_filter(entries, severity_filter) ──▶ 过滤后条目（复用 002）
-compute_summary(alerts, states, entries) ──▶ {total, high, pending}（复用 002）
+compute_summary(states, entries) ──▶ {total, high, pending}（复用 002）
 ```
 
 **顺序契约**：预埋组与智能组**独立构建、互不干扰**（FR-402）；

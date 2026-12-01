@@ -3,7 +3,7 @@
 对外 API：
 - build_alert_groups(alerts) -> (entries, groups, invalid_duplicate_refs)   聚合分组（FR-108~112）
 - apply_filter(entries, severity_filter) -> list                            风险等级过滤（FR-101/111）
-- compute_summary(alerts, states, entries) -> dict                          统计摘要（FR-102/103）
+- compute_summary(states, entries) -> dict                                  统计摘要（FR-102/103）
 
 判定顺序契约（contracts/grouping-filter-stats.md）：先聚合 → 再过滤 → 后统计。
 全部为纯函数：不修改入参、无 IO、无 session_state 依赖，可独立单测。
@@ -114,14 +114,17 @@ def apply_filter(entries: list, severity_filter: str) -> list:
     return [e for e in entries if _entry_severity(e) == severity_filter]
 
 
-def compute_summary(alerts: list[dict], states: dict[str, str], entries: list) -> dict:
+def compute_summary(states: dict[str, str], entries: list) -> dict:
     """统计摘要（契约 §3，FR-102/103）。
 
     口径（data-model S-2~S-4）：
     - total：len(过滤后 entries)——聚合条目计 1；
     - high：过滤后条目中 severity==HIGH 数量（聚合条目按主告警判定）；
     - pending：过滤后条目中 states==pending 数量（聚合条目按主告警状态；组内重复不单独计数）。
-    `alerts` 参数保留在签名中以便调用方顺序语义清晰（契约 §判定顺序），当前不参与计算。
+
+    只接收**过滤后**的 entries：统计口径就是「屏幕上看到的条目」，不存在按原始 alerts
+    重算的分支。原签名带一个未使用的 `alerts` 参数，容易被误解为「统计走全量」，
+    2026-12-02 取消（契约 §1/§3、data-model S-1 同步）。
     """
     total = len(entries)
     high = sum(1 for e in entries if _entry_severity(e) == "HIGH")
