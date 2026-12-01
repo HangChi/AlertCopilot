@@ -1,0 +1,214 @@
+"""ai_provider / ai_service 单测：校验器（T012）+ RealProvider 配置/解析（T017）+ Mock 差异化。"""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from alertcopilot.services.ai_provider import (
+    AIError,
+    AIValidationError,
+    MockProvider,
+    RealProvider,
+    create_provider,
+    validate_triage_result,
+)
+from alertcopilot.services.ai_service import build_user_message, run_triage
+from alertcopilot.services.alert_service import load_alerts
+
+DATA_PATH = "alertcopilot/data/alerts.json"
+
+
+def _valid_result(alert_id: str = "ALT-001") -> dict:
+    return {
+        "alert_id": alert_id,
+        "disposition": "suspicious",
+        "risk_level": "HIGH",
+        "attack_type": "SSH 暴力破解",
+        "summary": "短时间多次认证失败",
+        "evidence": ["12 次认证失败"],
+        "uncertainties": [],
+        "recommendations": ["核查成功登录记录"],
+    }
+
+
+# ── T012: validate_triage_result ──
+
+
+def test_validate_ok():
+    result = validate_triage_result(_valid_result(), "ALT-001")
+    assert result["alert_id"] == "ALT-001"
+
+
+def test_validate_missing_field():
+    bad = _valid_result()
+    bad.pop("summary")
+    with pytest.raises(AIValidationError):
+        validate_triage_result(bad, "ALT-001")
+
+
+def test_validate_bad_disposition():
+    bad = _valid_result()
+    bad["disposition"] = "evil"
+    with pytest.raises(AIValidationError):
+        validate_triage_result(bad, "ALT-001")
+
+
+def test_validate_bad_risk_level():
+    bad = _valid_result()
+    bad["risk_level"] = "SEVERE"
+    with pytest.raises(AIValidationError):
+        validate_triage_result(bad, "ALT-001")
+
+
+def test_validate_id_mismatch():
+    with pytest.raises(AIValidationError):
+        validate_triage_result(_valid_result(), "ALT-999")
+
+
+def test_validate_bad_list_item():
+    bad = _valid_result()
+    bad["evidence"] = ["ok", ""]
+    with pytest.raises(AIValidationError):
+        validate_triage_result(bad, "ALT-001")
+
+
+# ── T012: MockProvider 差异化（contracts §4 全场景）──
+
+
+def test_mock_all_scenarios_match_contract():
+    provider = MockProvider()
+    alerts = load_alerts(DATA_PATH)
+    seen = {}
+    for alert in alerts:
+        result = provider.triage(alert)
+        # 校验通过
+        validate_triage_result(result, alert["alert_id"])
+        key = (alert["scenario"], result["disposition"])
+        seen[key] = seen.get(key, 0) + 1
+    # 每类场景至少一条，且定性符合契约
+    assert seen[("ssh_bruteforce", "suspicious")] >= 1
+    assert seen[("anomalous_login", "suspicious")] >= 1
+    assert seen[("port_scan", "suspicious")] >= 1
+    assert seen[("normal_login", "benign_likely")] >= 1
+    assert seen[("duplicate", "insufficient_evidence")] >= 1
+
+
+def test_mock_ssh_high_when_failed_count_ge_10():
+    alert = {
+        "alert_id": "ALT-X1",
+        "scenario": "ssh_bruteforce",
+        "raw_log": "ssh auth failed",
+        "context": {"failed_count": 12, "time_window_min": 5},
+        "target_ip": "10.0.0.1",
+        "source_ip": "203.0.113.8",
+        "user_name": "root",
+    }
+    result = MockProvider().triage(alert)
+    assert result["disposition"] == "suspicious"
+    assert result["risk_level"] == "HIGH"
+
+
+def test_mock_ssh_low_when_failed_count_lt_10():
+    alert = {
+        "alert_id": "ALT-X2",
+        "scenario": "ssh_bruteforce",
+        "raw_log": "ssh auth failed",
+        "context": {"failed_count": 4, "time_window_min": 5},
+    }
+    result = MockProvider().triage(alert)
+    assert result["disposition"] == "suspicious"
+    assert result["risk_level"] == "MEDIUM"
+
+
+def test_mock_missing_raw_log():
+    alert = {
+        "alert_id": "ALT-X3",
+        "scenario": "ssh_bruteforce",
+        "raw_log": "",
+        "context": {},
+    }
+    result = MockProvider().triage(alert)
+    assert result["disposition"] == "insufficient_evidence"
+    assert result["risk_level"] == "UNKNOWN"
+    assert result["evidence"] == []
+    assert len(result["uncertainties"]) > 0
+
+
+def test_mock_normal_login_benign():
+    alert = {
+        "alert_id": "ALT-X4",
+        "scenario": "normal_login",
+        "raw_log": "login ok",
+        "context": {"user_name": "zhangsan", "device": "known", "geo": "shanghai"},
+    }
+    result = MockProvider().triage(alert)
+    assert result["disposition"] == "benign_likely"
+    assert result["risk_level"] == "LOW"
+
+
+# ── T017: RealProvider 配置缺失 / 解析 ──
+
+
+def test_real_provider_no_key():
+    with pytest.raises(AIError) as excinfo:
+        RealProvider(api_key="")
+    assert excinfo.value.kind == "config"
+
+
+def test_real_provider_no_base_url():
+    with pytest.raises(AIError) as excinfo:
+        RealProvider(api_key="sk-test", base_url="")
+    assert excinfo.value.kind == "config"
+
+
+def test_create_provider_default_mock(monkeypatch):
+    monkeypatch.delenv("AI_PROVIDER", raising=False)
+    assert create_provider().mode == "mock"
+
+
+def test_create_provider_mock(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    assert create_provider().mode == "mock"
+
+
+def test_create_provider_real_no_key(monkeypatch):
+    monkeypatch.setenv("AI_PROVIDER", "real")
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    with pytest.raises(AIError) as excinfo:
+        create_provider()
+    assert excinfo.value.kind == "config"
+
+
+# ── run_triage 编排（ai_service）──
+
+
+def test_run_triage_mock_ok():
+    alert = load_alerts(DATA_PATH)[0]
+    result = run_triage(alert, MockProvider())
+    assert result["alert_id"] == alert["alert_id"]
+
+
+def test_run_triage_bad_provider_result():
+    """供应商返回非法结果 → 校验失败（视为研判失败，FR-006）。"""
+
+    class BadProvider:
+        mode = "mock"
+
+        def triage(self, alert):
+            return {"alert_id": alert["alert_id"], "disposition": "evil"}
+
+    alert = load_alerts(DATA_PATH)[0]
+    with pytest.raises(AIValidationError):
+        run_triage(alert, BadProvider())
+
+
+def test_build_user_message_contains_fields():
+    alert = load_alerts(DATA_PATH)[0]
+    text = build_user_message(alert)
+    payload = json.loads(text)
+    assert payload["alert_id"] == alert["alert_id"]
+    assert "raw_log" in payload
+    assert "context" in payload

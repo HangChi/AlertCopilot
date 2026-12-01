@@ -30,11 +30,22 @@ DEFAULT_TIMEOUT: Final = 30  # 秒
 
 
 class AIError(Exception):
-    """AI 调用失败（配置缺失 / 网络 / 超时），携带 message（FR-008）。"""
+    """AI 调用失败（配置缺失 / 网络 / 超时 / 解析），携带 message（FR-008）。
+
+    kind ∈ {"config", "network", "parse"}，供界面区分错误提示（contracts §6）。
+    """
+
+    def __init__(self, message: str, kind: str = "network") -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
-class AIValidationError(Exception):
-    """AI 返回结果不符合 TriageResult Schema（FR-006）。"""
+class AIValidationError(AIError):
+    """AI 返回结果不符合 TriageResult Schema（FR-006），视为研判失败。"""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, kind="parse")
+
 
 
 class AIProvider(Protocol):
@@ -133,9 +144,9 @@ class RealProvider:
         timeout: int = DEFAULT_TIMEOUT,
     ) -> None:
         if not api_key:
-            raise AIError("未配置 LLM_API_KEY，请设置环境变量或切换到模拟研判模式")
+            raise AIError("未配置 LLM_API_KEY，请设置环境变量或切换到模拟研判模式", kind="config")
         if not base_url:
-            raise AIError("未配置 LLM_BASE_URL，请设置环境变量或切换到模拟研判模式")
+            raise AIError("未配置 LLM_BASE_URL，请设置环境变量或切换到模拟研判模式", kind="config")
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.model = model
