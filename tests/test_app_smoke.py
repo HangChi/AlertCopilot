@@ -38,7 +38,15 @@ def _fresh() -> AppTest:
 
 
 def _metrics(at: AppTest) -> dict:
-    return {m.label: m.value for m in at.metric}
+    """告警统计三数字（005 起页面还有反馈统计 metric，按 label 过滤避免串扰）。"""
+    alert_labels = ("告警总数", "高风险", "待研判")
+    return {m.label: m.value for m in at.metric if m.label in alert_labels}
+
+
+def _feedback_metrics(at: AppTest) -> dict:
+    """反馈统计四指标（有用/无用/误判/反馈率）。"""
+    labels = ("有用", "无用", "误判", "反馈率")
+    return {m.label: m.value for m in at.metric if m.label in labels}
 
 
 def _click_button(at: AppTest, label: str) -> None:
@@ -277,6 +285,109 @@ def test_history_snapshot_keeps_enrichment(monkeypatch):
     _click_button(at, "开始 AI 研判")
     history = at.session_state["triage_history"]
     assert history[-1]["enrichment"]["asset_importance"] == "critical"
+
+
+# ── 005：反馈闭环（入口 / 记录 / 统计 / 建议 / 幂等 / 零迁移）──
+
+
+def _triage(at: AppTest, alert_id: str) -> None:
+    """选中告警并完成研判（mock 模式，纯本地）。"""
+    at.radio[1].set_value(alert_id)
+    at.run()
+    _click_button(at, "开始 AI 研判")
+
+
+def test_feedback_entry_visible_after_triage(monkeypatch):
+    """review 状态显示反馈入口（三按钮 + 理由框）；未研判告警无入口（FR-501）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    labels = [b.label for b in at.button]
+    assert not any("有用" in label for label in labels)  # 初始无结果 → 无入口
+
+    _triage(at, "ALT-001")
+    labels = [b.label for b in at.button]
+    assert any("有用" in label for label in labels)
+    assert any("无用" in label for label in labels)
+    assert any("误判" in label for label in labels)
+
+
+def test_feedback_submit_updates_records_and_stats(monkeypatch):
+    """提交「误判」→ 记录新增 1 条、统计误判 1、进入已反馈态（FR-502/504）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    _triage(at, "ALT-001")
+    assert _feedback_metrics(at) == {"有用": "0", "无用": "0", "误判": "0", "反馈率": "0%"}
+
+    _click_button(at, "⚠️ 误判")
+    records = at.session_state["feedback_records"]
+    assert len(records) == 1
+    assert records[0]["alert_id"] == "ALT-001"
+    assert records[0]["feedback_type"] == "misjudged"
+    assert records[0]["disposition"] == "suspicious"
+    assert _feedback_metrics(at)["误判"] == "1"
+    assert _feedback_metrics(at)["反馈率"] == "100%"
+    assert "已反馈" in _all_text(at)
+
+
+def test_feedback_idempotent_and_zero_transition(monkeypatch):
+    """幂等 + 零状态迁移：重复反馈不追加，告警统计口径不变（F-2/F-3）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    _triage(at, "ALT-001")
+    before = _metrics(at)
+    _click_button(at, "👍 有用")
+
+    records = at.session_state["feedback_records"]
+    triage_time = records[0]["triage_time"]
+    # 直接以同研判重复提交（模拟并发/重复点击）→ 幂等
+    from alertcopilot.services.feedback import record_feedback
+
+    alert = next(a for a in at.session_state["alerts"] if a["alert_id"] == "ALT-001")
+    again = record_feedback(
+        records, alert, at.session_state["triage_results"]["ALT-001"], triage_time, "misjudged"
+    )
+    assert len(again) == 1
+    assert again[0]["feedback_type"] == "useful"
+    # 状态与统计口径不变
+    assert at.session_state["states"]["ALT-001"] == "review"
+    assert _metrics(at) == before
+
+
+def test_suggestions_generated_and_applied(monkeypatch):
+    """同场景 2 次误判 → S-1 建议 → 应用后写入会话级 Prompt 副本（FR-505/506）。"""
+    monkeypatch.setenv("AI_PROVIDER", "mock")
+    monkeypatch.delenv("MOCK_INJECT_INVALID", raising=False)
+    at = _fresh()
+    assert at.session_state["optimized_prompt"] is None
+    assert "暂无反馈，尚无优化建议" in _all_text(at)
+
+    for alert_id in ("ALT-001", "ALT-002"):
+        _triage(at, alert_id)
+        _click_button(at, "⚠️ 误判")
+
+    text = _all_text(at)
+    assert "S-1" in text
+    assert "同场景误判" in text and "ssh_bruteforce" in text
+
+    _click_button(at, "应用")
+    optimized = at.session_state["optimized_prompt"]
+    assert optimized
+    assert "## 会话级 Prompt 优化（演示）" in optimized
+    # st.success 不进 markdown/caption，单独断言
+    assert any("会话级 Prompt 优化已应用（模拟，不影响磁盘模板）" in s.value for s in at.success)
+
+    # 磁盘模板未被修改（F-8）
+    from pathlib import Path
+
+    disk = Path(APP_PATH).parent / "prompts" / "triage_prompt.txt"
+    assert "会话级 Prompt 优化" not in disk.read_text(encoding="utf-8")
+
+    # 应用后可恢复默认
+    _click_button(at, "恢复默认 Prompt")
+    assert at.session_state["optimized_prompt"] is None
 
 
 # ── 非法注入不渲染（VS-05 场景 3，AppTest 层回归）──

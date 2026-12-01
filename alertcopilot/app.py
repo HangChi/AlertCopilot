@@ -12,7 +12,7 @@ from datetime import datetime
 import streamlit as st
 
 from alertcopilot.services.ai_provider import AIError, AIValidationError, create_provider
-from alertcopilot.services.ai_service import run_triage
+from alertcopilot.services.ai_service import load_system_prompt, run_triage
 from alertcopilot.services.alert_service import (
     ANALYZING,
     CONFIRMED,
@@ -39,6 +39,14 @@ from alertcopilot.services.grouping import (
     compute_summary,
 )
 from alertcopilot.services.history import record_history_entry, set_history_confirmed
+from alertcopilot.services.feedback import (
+    FEEDBACK_LABELS,
+    FEEDBACK_TYPES,
+    apply_prompt_optimization,
+    generate_suggestions,
+    record_feedback,
+    summarize_feedback,
+)
 from alertcopilot.services.smart_grouping import build_smart_groups, merge_smart_groups
 
 DATA_PATH = "alertcopilot/data/alerts.json"
@@ -112,6 +120,11 @@ def init_session_state() -> None:
     # 004 会话键（data-model §4）：智能组展开态（与 002 expanded_groups 并存）
     if "expanded_smart_groups" not in st.session_state:
         st.session_state.expanded_smart_groups = set()
+    # 005 会话键（data-model §4）：反馈记录（追加式）+ 会话级优化 Prompt 副本
+    if "feedback_records" not in st.session_state:
+        st.session_state.feedback_records = []
+    if "optimized_prompt" not in st.session_state:
+        st.session_state.optimized_prompt = None
 
 
 def current_alert() -> dict | None:
@@ -460,6 +473,146 @@ def render_export_buttons(alert_id: str, result: dict) -> None:
     )
 
 
+# ── 005 反馈闭环（评估层只读沉淀，不触发任何状态迁移）──
+
+
+def _latest_triage_time(alert_id: str) -> str:
+    """取该告警最近一次研判的研判时间（反馈幂等键，R-506）；无历史返回空串。"""
+    for entry in reversed(st.session_state.triage_history):
+        if entry.get("alert_id") == alert_id:
+            return entry.get("triage_time", "") or ""
+    return ""
+
+
+def _feedback_for(alert_id: str, triage_time: str) -> dict | None:
+    """查找该研判实例已有的反馈（同 alert_id + 同 triage_time）。"""
+    for record in reversed(st.session_state.feedback_records):
+        if not isinstance(record, dict):
+            continue
+        if record.get("alert_id") == alert_id and record.get("triage_time") == triage_time:
+            return record
+    return None
+
+
+def _triaged_count() -> int:
+    """已完成研判数（review/confirmed 且有结果）——反馈率分母，与入口判定同源。"""
+    states = st.session_state.states
+    results = st.session_state.triage_results
+    return sum(
+        1 for alert_id, state in states.items() if state in (REVIEW, CONFIRMED) and alert_id in results
+    )
+
+
+def render_feedback_entry(alert: dict, result: dict, triage_time: str) -> None:
+    """结果区反馈入口（FR-501 / R-505）：三个类型按钮 + 可选理由（≤200 字）。
+
+    已反馈的研判显示「已反馈」提示并禁用按钮（幂等可见化，US1-S4）。
+    """
+    alert_id = alert["alert_id"]
+    st.markdown("**🗳️ 研判质量反馈**")
+    existing = _feedback_for(alert_id, triage_time)
+    if existing is not None:
+        st.caption(
+            "已反馈：{}（{}）—— 同一研判重复提交不会重复记录。".format(
+                FEEDBACK_LABELS.get(existing.get("feedback_type"), "未知类型"),
+                existing.get("feedback_time", ""),
+            )
+        )
+        return
+
+    reason = st.text_input(
+        "反馈理由（可选，≤200 字）",
+        key="fb_reason_{}".format(alert_id),
+        max_chars=200,
+        placeholder="例如：处置优先级过高，实际为误报",
+    )
+    labels = {"useful": "👍 有用", "useless": "👎 无用", "misjudged": "⚠️ 误判"}
+    cols = st.columns(len(FEEDBACK_TYPES))
+    for index, feedback_type in enumerate(FEEDBACK_TYPES):
+        with cols[index]:
+            if st.button(labels[feedback_type], key="fb_{}_{}".format(feedback_type, alert_id)):
+                st.session_state.feedback_records = record_feedback(
+                    st.session_state.feedback_records,
+                    alert,
+                    result,
+                    triage_time,
+                    feedback_type,
+                    reason,
+                )
+                st.rerun()
+
+
+def render_feedback_panel() -> None:
+    """反馈统计 / 反馈记录 / 优化建议面板（FR-504/505/506/507）。
+
+    统计与建议实时从 `feedback_records` 派生（纯函数）；无反馈时全部显示空状态、不报错。
+    """
+    st.subheader("📊 反馈与 Prompt 优化")
+    records = st.session_state.feedback_records
+    triaged_count = _triaged_count()
+    summary = summarize_feedback(records, triaged_count)
+
+    cols = st.columns(4)
+    cols[0].metric("有用", summary["useful"])
+    cols[1].metric("无用", summary["useless"])
+    cols[2].metric("误判", summary["misjudged"])
+    cols[3].metric("反馈率", "{:.0%}".format(summary["feedback_rate"]))
+    st.caption("反馈率 = 反馈总数 / 已完成研判数（当前 {} 条研判）".format(triaged_count))
+
+    with st.expander("📋 反馈记录（{} 条）".format(summary["total"])):
+        if not records:
+            st.caption("暂无反馈记录")
+        else:
+            for record in records:
+                if not isinstance(record, dict):
+                    st.caption("（存在一条格式异常的反馈记录，已跳过显示）")
+                    continue
+                label = FEEDBACK_LABELS.get(record.get("feedback_type"), "未知类型")
+                st.markdown(
+                    "`{}` · **{}** · {} · {} · {}".format(
+                        record.get("alert_id", ""),
+                        label,
+                        record.get("disposition", ""),
+                        record.get("risk_level", ""),
+                        record.get("feedback_time", ""),
+                    )
+                )
+                summary_text = (record.get("summary") or "").strip()
+                if summary_text:
+                    st.caption("AI 建议摘要：{}".format(summary_text[:80]))
+                if record.get("reason"):
+                    st.caption("理由：{}".format(record.get("reason")))
+
+    st.markdown("**💡 Prompt 优化建议**")
+    suggestions = generate_suggestions(summary, records)
+    if not suggestions:
+        st.caption("暂无反馈，尚无优化建议")
+        return
+
+    for suggestion in suggestions:
+        st.markdown(
+            "**{}** · {}".format(
+                suggestion.get("suggestion_id", ""), suggestion.get("trigger", "")
+            )
+        )
+        st.markdown(suggestion.get("suggestion", ""))
+        based_on = suggestion.get("based_on") or []
+        if based_on:
+            st.caption("依据：{}".format("、".join(str(item) for item in based_on[:5])))
+        if st.button("应用", key="apply_{}".format(suggestion.get("suggestion_id", ""))):
+            # 会话级副本：磁盘模板不变（F-8 / 宪法 III）
+            st.session_state.optimized_prompt = apply_prompt_optimization(
+                load_system_prompt(), suggestions
+            )
+            st.rerun()
+
+    if st.session_state.optimized_prompt:
+        st.success("会话级 Prompt 优化已应用（模拟，不影响磁盘模板）")
+        if st.button("恢复默认 Prompt", key="reset_optimized_prompt"):
+            st.session_state.optimized_prompt = None
+            st.rerun()
+
+
 def render_history_panel() -> None:
     """研判历史面板（FR-106/107）：只读快照列表，点击切换 current_alert_id，零状态迁移。"""
     st.subheader("🕓 研判历史")
@@ -549,6 +702,8 @@ def render_triage_area() -> None:
         # 导出入口（FR-104/105）：仅 review/confirmed 且有结果时渲染下载按钮
         if state in (REVIEW, CONFIRMED):
             render_export_buttons(alert_id, result)
+            # 005 反馈入口（复用同一出口原则，R-505）
+            render_feedback_entry(alert, result, _latest_triage_time(alert_id))
 
     # 按钮区：研判 / 重试 / 确认
     analyzing = state == ANALYZING
@@ -590,8 +745,14 @@ def do_triage(alert: dict) -> None:
     try:
         st.session_state.states[alert_id] = transition(state, "start_triage")
         provider = create_provider()
-        # 004：传入全部告警供 enrichment 历史行为统计（同来源近期告警数）
-        result = run_triage(alert, provider, st.session_state.alerts)
+        # 004：传入全部告警供 enrichment 历史行为统计（同来源近期告警数）；
+        # 005：传入会话级优化 Prompt 副本（未应用时为 None → 磁盘模板）
+        result = run_triage(
+            alert,
+            provider,
+            st.session_state.alerts,
+            st.session_state.optimized_prompt,
+        )
         st.session_state.triage_results[alert_id] = result
         st.session_state.states[alert_id] = transition(ANALYZING, "triage_success")
         st.session_state.ai_error = None
@@ -642,6 +803,7 @@ def main() -> None:
         render_detail()
     with right:
         render_triage_area()
+        render_feedback_panel()
         render_history_panel()
 
     # 页脚：样本基线说明（FR-103）+ 智能聚合覆盖（004 FR-403）

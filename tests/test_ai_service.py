@@ -111,3 +111,61 @@ def test_run_triage_does_not_mutate_alert():
     alert = _ssh_alert()
     run_triage(alert, MockProvider(), _alerts())
     assert "enrichment" not in alert
+
+
+# ── 005 T511: build_messages 消费 optimized_prompt（F-9 / R-503）──
+
+
+def test_build_messages_uses_disk_prompt_by_default():
+    """未应用优化 → System Prompt = 磁盘模板（既有行为不变）。"""
+    from alertcopilot.services.ai_service import load_system_prompt
+
+    messages = build_messages(_ssh_alert(), _alerts())
+    assert messages[0]["content"] == load_system_prompt()
+    assert "会话级 Prompt 优化" not in messages[0]["content"]
+
+
+def test_build_messages_uses_optimized_prompt():
+    """已应用优化 → System Prompt = 会话级副本（含优化区块）。"""
+    from alertcopilot.services.feedback import apply_prompt_optimization
+    from alertcopilot.services.ai_service import load_system_prompt
+
+    optimized = apply_prompt_optimization(
+        load_system_prompt(),
+        [{"suggestion_id": "S-1", "trigger": "t", "suggestion": "补充判别规则", "based_on": []}],
+    )
+    messages = build_messages(_ssh_alert(), _alerts(), optimized)
+    assert messages[0]["content"] == optimized
+    assert "## 会话级 Prompt 优化（演示）" in messages[0]["content"]
+
+
+def test_build_messages_empty_optimized_prompt_falls_back():
+    """空字符串 / None → 回退磁盘模板（重启恢复默认，F-9）。"""
+    from alertcopilot.services.ai_service import load_system_prompt
+
+    assert build_messages(_ssh_alert(), None, "")[0]["content"] == load_system_prompt()
+    assert build_messages(_ssh_alert(), None, None)[0]["content"] == load_system_prompt()
+
+
+def test_run_triage_passes_optimized_prompt_to_provider():
+    """run_triage 透传 optimized_prompt 给 provider（system 消息为副本）。"""
+    captured: dict = {}
+
+    class CaptureProvider:
+        mode = "mock"
+
+        def triage(self, alert, messages=None):
+            captured["system"] = messages[0]["content"]
+            return {
+                "alert_id": alert["alert_id"],
+                "disposition": "suspicious",
+                "risk_level": "HIGH",
+                "attack_type": "SSH 暴力破解",
+                "summary": "s",
+                "evidence": ["e"],
+                "uncertainties": [],
+                "recommendations": ["r"],
+            }
+
+    run_triage(_ssh_alert(), CaptureProvider(), _alerts(), "CUSTOM PROMPT")
+    assert captured["system"] == "CUSTOM PROMPT"
