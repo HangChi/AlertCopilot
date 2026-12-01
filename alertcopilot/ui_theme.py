@@ -69,7 +69,9 @@ _LIGHT = """
 _BASE = """
 /* ── 画布 ── */
 .stApp,[data-testid="stAppViewContainer"]{background:var(--bg);color:var(--text);}
-[data-testid="stHeader"]{background:transparent;height:0;}
+/* ⚠️ stHeader 是覆盖在页面顶部的透明层，默认会拦截点击。
+   主题按钮移到右上角后正好落在它下面，不置 pointer-events:none 就点不到。 */
+[data-testid="stHeader"]{background:transparent;height:0;pointer-events:none;}
 [data-testid="stHeader"]>div{display:none;}
 [data-testid="stMainBlockContainer"]{padding:0 20px 56px !important;max-width:1440px !important;margin:0 auto;}
 [data-testid="stMain"]{background:var(--bg);}
@@ -116,8 +118,12 @@ code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);color:v
 .st-key-toolbar [data-testid="stVerticalBlock"]{gap:.35rem;}
 .st-key-toolbar [data-testid="stHorizontalBlock"]{align-items:center;}
 /* 主题按钮是图标按钮：收窄内边距，窄屏下 emoji 才不会被省略号吃掉 */
-.st-key-theme_toggle button{padding-left:4px !important;padding-right:4px !important;
-  min-width:32px;justify-content:center;}
+.st-key-theme_toggle{padding-top:3px;}
+/* 图标按钮：与左侧状态胶囊同高（22px 胶囊 → 30px 按钮），需要 !important 才压得住默认高度 */
+.st-key-theme_toggle button{
+  height:30px !important;min-height:30px !important;padding:0 2px !important;
+  justify-content:center;font-size:12px;border-radius:7px !important;
+}
 
 /* ── 按钮 ── */
 [data-testid="stButton"]>button,[data-testid="stDownloadButton"]>button{
@@ -270,7 +276,8 @@ _QUEUE_META = """
 """
 
 _HEADER = """
-.ac-head{padding:12px 0 13px;border-bottom:1px solid var(--line);margin-bottom:14px;}
+.ac-head{padding:12px 0 13px;}
+.ac-rule{height:1px;background:var(--line);margin:0 0 14px;}
 .ac-head .row{display:flex;align-items:center;gap:12px;}
 .ac-head .disc{margin-top:9px;font-size:11.5px;line-height:1.6;color:var(--text-3);}
 .ac-head .brand{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;

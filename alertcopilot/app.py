@@ -157,10 +157,16 @@ def current_alert() -> dict | None:
 
 def render_header() -> None:
     """顶部品牌条（替代 st.title：一屏之内把「产品/模式/数据声明」压到一行）。"""
-    # 头部块内含数据来源声明（FR-010）：同一块内排版，避免声明文字紧贴头部下边框
-    st.markdown(
-        ui_theme.header_html(st.session_state.provider_mode), unsafe_allow_html=True
-    )
+    # 头部：左＝品牌/说明/声明，右＝主题切换（右上角）。横线单独整宽绘制，
+    # 否则分栏后横线只延伸到左列边界。
+    col_head, col_theme = st.columns([1, 0.06], gap="small", vertical_alignment="top")
+    with col_head:
+        st.markdown(
+            ui_theme.header_html(st.session_state.provider_mode), unsafe_allow_html=True
+        )
+    with col_theme:
+        _render_theme_toggle()
+    st.markdown("<div class='ac-rule'></div>", unsafe_allow_html=True)
 
 
 def _render_theme_toggle() -> None:
@@ -237,8 +243,8 @@ def render_pipeline() -> tuple[list, dict, dict]:
     # 工具栏：筛选 / 统计 / 主题切换共用一张卡片。
     # 三者宽度差异大（筛选窄、统计宽），独立成块会留下大段空隙；同一边框内则读作留白。
     with st.container(key="toolbar"):
-        col_filter, col_stats, col_theme = st.columns(
-            [1, 1.35, 0.15], gap="medium", vertical_alignment="center"
+        col_filter, col_stats = st.columns(
+            [1, 1.35], gap="medium", vertical_alignment="center"
         )
         with col_filter:
             severity_filter = render_filter()
@@ -248,8 +254,6 @@ def render_pipeline() -> tuple[list, dict, dict]:
 
         with col_stats:
             render_stats(summary)
-        with col_theme:
-            _render_theme_toggle()
 
     # 防御式提示（FR-112）：无效 duplicate_of 引用按普通告警展示并给出提示
     if invalid:

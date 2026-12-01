@@ -279,3 +279,13 @@
 > ⚠️ 踩坑：次级按钮背景被 Streamlit 运行时注入的 emotion 类压过（浅色下仍是深色底
 > `rgb(14,18,27)`），必须用 `[data-testid="stBaseButton-secondary"]{background:... !important}`
 > 精确覆盖；不要用 `[data-testid="stButton"]>button`，它会把 primary 按钮也打平。
+
+### 细节修订（2026-12-01 第五版）：主题按钮移至右上角
+
+按钮从工具栏移入头部右侧（与状态胶囊同一行），头部拆为 `[内容 | 按钮]` 两列；
+横线改由独立的整宽元素绘制（`.ac-rule`），否则分栏后横线只延伸到左列边界。
+
+> ⚠️ 踩坑：**`stHeader` 会拦截点击**。它是一层覆盖在页面顶部的透明 header，默认吃掉指针事件；
+> 按钮在工具栏（y≈130）时无感，一旦移到右上角（y≈14）就完全点不动。
+> 必须 `[data-testid="stHeader"]{pointer-events:none}`。
+> 这个坑只能靠浏览器实测发现——`at.button` 单测和肉眼截图都看不出来。
