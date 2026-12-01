@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+import html
+import re
+
 import streamlit as st
 
 # 与 app.py 的风险配色同源（红=高危 / 橙=中 / 绿=低），此处供 CSS 与色条复用
@@ -29,6 +32,9 @@ RISK_VARS = {
     "LOW": "var(--low)",
     "UNKNOWN": "var(--unk)",
 }
+
+# 图片/链接语法：`![alt](url)` 与 `[text](url)`——用于把模型文本降级为纯文本（Y5）
+_MD_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 
 _TOKENS = """
 :root{
@@ -477,14 +483,35 @@ def pills_html(mode: str) -> str:
 </div>""".format(tone=tone, label=label)
 
 
+def safe_inline_markdown(text: object) -> str:
+    """把模型文本降级为安全的 inline markdown（Y5）。
+
+    `st.markdown` 对普通文本会解析 `![alt](url)` / `[text](url)`，模型输出一旦含外链，
+    浏览器就会主动加载外部图片（信息外带）或把分析师引到任意站点。此处：
+
+    - 剥离图片/链接语法，只保留可见文字（`![x](u)` → `x`，`[x](u)` → `x`）
+    - 转义 HTML，防止 `unsafe_allow_html=False` 之外的其他注入路径
+
+    保留文字本身（分析师需要看到模型的原始表述），只去掉可点击/可加载的部分。
+    """
+    plain = _MD_LINK.sub(r"\1", str(text))
+    return html.escape(plain)
+
+
 def verdict_html(disposition_label: str, disposition_tone: str, risk: str,
                  attack_type: str, summary: str, triage_time: str, mode: str,
                  technique_count: int) -> str:
     """研判结论卡：把「定性 / 风险 / 类型 / 结论」从四列文本升级为一张卡。
 
     三格等分（grid），不再用 flex + 一个 flex:1 的格子——后者会让前两格塌到 45px。
+
+    ⚠️ 安全边界：attack_type / summary 来自**模型输出**（可被 raw_log 内容影响），属于不可信
+    输入；本函数返回的 HTML 由调用方以 unsafe_allow_html=True 渲染，故所有插值必须在此转义。
+    不要在调用方补 escape —— 渲染层自己负责，否则漏一处就是 XSS 缺口（R2）。
     """
     color = RISK_VARS.get(risk, RISK_VARS["UNKNOWN"])
+    # class 名走白名单：tone 若被外部拼接，可注入任意 class
+    tone = disposition_tone if disposition_tone in ("warn", "ok", "unk") else "unk"
     mode_label = "模拟研判" if mode == "mock" else "真实模型研判"
     return """
 <div class="ac-verdict" style="--sev:{color}">
@@ -500,6 +527,14 @@ def verdict_html(disposition_label: str, disposition_tone: str, risk: str,
     <span class="ac-pill info">{mode}</span>
     <span class="ac-pill">ATT&amp;CK {n} 项映射</span>
   </div>
-</div>""".format(color=color, tone=disposition_tone, disp=disposition_label, risk=risk,
-                 attack=attack_type, summary=summary, time=triage_time,
-                 mode=mode_label, n=technique_count)
+</div>""".format(
+        color=color,
+        tone=tone,
+        disp=html.escape(str(disposition_label)),
+        risk=html.escape(str(risk)),
+        attack=html.escape(str(attack_type)),
+        summary=html.escape(str(summary)),
+        time=html.escape(str(triage_time)),
+        mode=html.escape(mode_label),
+        n=technique_count,
+    )
