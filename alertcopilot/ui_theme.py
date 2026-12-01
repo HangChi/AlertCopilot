@@ -46,7 +46,7 @@ _BASE = """
 .stApp,[data-testid="stAppViewContainer"]{background:var(--bg);color:var(--text);}
 [data-testid="stHeader"]{background:transparent;height:0;}
 [data-testid="stHeader"]>div{display:none;}
-[data-testid="stMainBlockContainer"]{padding:0 20px 56px !important;max-width:100% !important;}
+[data-testid="stMainBlockContainer"]{padding:0 20px 56px !important;max-width:1440px !important;margin:0 auto;}
 [data-testid="stMain"]{background:var(--bg);}
 section.main > div{max-width:100%;}
 html,body{font-family:var(--sans);}
@@ -205,15 +205,23 @@ _RADIO = """
 """
 
 _QUEUE_META = """
-/* ── 队列右列：IP / 风险 / 状态（与左侧选项 32px 同高，合成一张表） ── */
+/* ── 队列表容器：限高滚动，边框即「表」的边界 ── */
+.st-key-queue_pane{
+  border:1px solid var(--line);border-radius:10px;background:var(--surface);
+  padding:4px 10px !important;
+}
+.st-key-queue_pane [data-testid="stVerticalBlock"]{gap:0;}
+.st-key-queue_pane [data-testid="stHorizontalBlock"]{gap:14px;}
+
+/* ── 队列右列：IP / 等级 / 状态（与左侧选项 32px 同高，合成一张表） ── */
 .st-key-queue_meta [data-testid="stMarkdownContainer"]{padding:0 !important;}
 .st-key-queue_meta [data-testid="stMarkdownContainer"] p{
-  height:32px;line-height:32px;margin:0 !important;padding:0 2px;letter-spacing:-.01em;
-  font-family:var(--mono);font-size:10px !important;color:var(--text-3) !important;
-  white-space:nowrap;overflow:hidden;
+  height:32px;line-height:32px;margin:0 !important;padding:0 8px;
+  font-family:var(--mono);font-size:11px !important;color:var(--text-3) !important;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .st-key-queue_meta [data-testid="stMarkdownContainer"] p strong{
-  font-family:var(--sans);font-size:10.5px;font-weight:600;color:var(--text-2) !important;
+  font-family:var(--sans);font-size:11px;font-weight:600;color:var(--text-2) !important;
 }
 .st-key-queue_meta [data-testid="stMarkdownContainer"] p span[style]{font-weight:600;}
 """
@@ -242,13 +250,15 @@ _CARDS = """
 .ac-verdict{position:relative;border:1px solid var(--line);border-radius:10px;padding:13px 16px;
   background:linear-gradient(180deg,var(--surface-2),var(--surface));overflow:hidden;}
 .ac-verdict::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:var(--sev,var(--unk));}
-.ac-verdict .top{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;}
+.ac-verdict .top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;}
+.ac-verdict .cell{padding-right:18px;min-width:0;}
+.ac-verdict .cell+.cell{border-left:1px solid var(--line);padding-left:18px;}
 .ac-verdict .cell .l{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);}
-.ac-verdict .cell .v{font-size:20px;font-weight:640;line-height:1.25;letter-spacing:-.02em;margin-top:1px;}
+.ac-verdict .cell .v{font-size:20px;font-weight:640;line-height:1.25;letter-spacing:-.02em;margin-top:1px;
+  overflow-wrap:break-word;}
 .ac-verdict .cell .v.mono{font-family:var(--mono);font-size:18px;color:var(--sev);letter-spacing:.02em;}
-.ac-verdict .vr{width:1px;align-self:stretch;background:var(--line);}
 .ac-verdict .sum{margin:11px 0 0;padding-top:10px;border-top:1px solid var(--line-soft);
-  font-size:13.5px;line-height:1.65;color:var(--text);}
+  font-size:13.5px;line-height:1.65;color:var(--text);max-width:86ch;}
 .ac-verdict .meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;}
 
 /* ── ATT&CK 技术行 ── */
@@ -264,9 +274,9 @@ _CARDS = """
 .ac-tech .dots i{width:4px;height:4px;border-radius:50%;background:var(--line-strong);}
 .ac-tech .dots i.on{background:var(--tech);}
 
-/* ── 三段区块 ── */
+/* ── 三段区块卡片 ── */
 .ac-block{border:1px solid var(--line);border-radius:8px;background:var(--surface);
-  padding:10px 13px;margin-top:8px;}
+  padding:10px 13px;}
 .ac-block .h{font-size:11.5px;font-weight:600;color:var(--text);display:flex;gap:6px;
   align-items:center;margin-bottom:6px;padding-bottom:6px;border-bottom:1px solid var(--line-soft);}
 .ac-block .h .n{font-family:var(--mono);font-size:10px;color:var(--text-3);
@@ -277,11 +287,26 @@ _CARDS = """
 .ac-block li::before{content:"";position:absolute;left:2px;top:11px;width:4px;height:4px;
   border-radius:50%;background:var(--line-strong);}
 
-/* ── 详情键值 ── */
-.ac-kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;margin-bottom:4px;}
+/* ── 详情键值：自适应网格（宽屏 4~5 列，窄屏自动折行） ── */
+.ac-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+  gap:9px 20px;margin-bottom:4px;}
 .ac-kv .k{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--text-3);}
 .ac-kv .v{font-family:var(--mono);font-size:12px;color:var(--text);
   overflow-wrap:break-word;word-break:normal;margin-top:1px;}
+
+/* ── 三段区块：自适应网格（>900 三列，中等两列，窄屏单列） ── */
+.ac-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));
+  gap:10px;align-items:start;}
+
+/* ── 详情小标题（原始日志 / 上下文） ── */
+.ac-sub{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);
+  font-weight:600;margin:14px 0 5px;}
+
+/* ── JSON 视图压紧：默认行距过大，5 行就吃掉 150px ── */
+[data-testid="stJson"]{background:var(--sunken) !important;border:1px solid var(--line-soft) !important;
+  border-radius:6px !important;padding:6px 8px !important;margin-top:2px;}
+[data-testid="stJson"] *{font-family:var(--mono) !important;font-size:11.5px !important;
+  line-height:1.55 !important;}
 
 /* ── 空状态 ── */
 .ac-empty{display:flex;align-items:center;gap:12px;padding:18px 16px;
@@ -341,20 +366,19 @@ def header_html(mode: str) -> str:
 def verdict_html(disposition_label: str, disposition_tone: str, risk: str,
                  attack_type: str, summary: str, triage_time: str, mode: str,
                  technique_count: int) -> str:
-    """研判结论卡：把「定性 / 风险 / 类型 / 结论」从四列文本升级为一张卡。"""
+    """研判结论卡：把「定性 / 风险 / 类型 / 结论」从四列文本升级为一张卡。
+
+    三格等分（grid），不再用 flex + 一个 flex:1 的格子——后者会让前两格塌到 45px。
+    """
     color = RISK_COLORS.get(risk, RISK_COLORS["UNKNOWN"])
     mode_label = "模拟研判" if mode == "mock" else "真实模型研判"
     return """
 <div class="ac-verdict" style="--sev:{color}">
   <div class="top">
     <div class="cell"><div class="l">行为定性</div><div class="v" style="color:{tone}">{disp}</div></div>
-    <div class="vr"></div>
     <div class="cell"><div class="l">风险等级</div><div class="v mono">{risk}</div></div>
-    <div class="vr"></div>
-    <div class="cell" style="flex:1;min-width:180px">
-      <div class="l">攻击类型</div>
-      <div class="v" style="font-size:15px;font-weight:600">{attack}</div>
-    </div>
+    <div class="cell"><div class="l">攻击类型</div>
+      <div class="v" style="font-size:15px;font-weight:600">{attack}</div></div>
   </div>
   <div class="sum">{summary}</div>
   <div class="meta">

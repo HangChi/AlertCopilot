@@ -91,6 +91,9 @@ DETAIL_FIELDS = (
     ("scenario", "场景"),
 )
 
+# 队列滚动区高度（px）：约 11 行可见，超出内部滚动——纵向布局下队列不再撑长整页
+QUEUE_PANE_HEIGHT = 360
+
 
 # 聚合分组为展示层纯派生（数据在会话内不变），跨 rerun 缓存避免重复计算。
 # st.cache_data 序列化经实测兼容 AlertGroup（__slots__ 类，pickle/deepcopy 均通过）。
@@ -206,20 +209,29 @@ def _entry_alert_id(entry: dict) -> str:
 
 
 def render_pipeline() -> tuple[list, dict, dict]:
-    """渲染管线（顺序即契约）+ 顶部统计（FR-102/103）。
+    """渲染管线（顺序即契约）+ 工具栏（筛选 + 统计，FR-101/102/103）。
 
     先预埋聚合 → 再启发式聚合 → 合并条目 → 过滤 → 统计（004 contracts §0）；
     返回 (filtered, groups, smart_coverage) 供列表/展开区/页脚消费。
+
+    版式：筛选与统计同处一行工具栏（左筛选 / 右统计），不再占满整屏宽度。
     """
     alerts = st.session_state.alerts
     states = st.session_state.states
     entries, groups, invalid = _cached_groups(tuple(alerts))
     smart_groups, coverage = _cached_smart_groups(tuple(alerts))
     entries = merge_smart_groups(entries, list(smart_groups))
-    severity_filter = render_filter()
+
+    # 列先建好、按序填充：筛选要先渲染才能拿到值，统计随后填右侧列
+    col_filter, col_stats = st.columns([1, 1.45], gap="medium")
+    with col_filter:
+        severity_filter = render_filter()
+
     filtered = apply_filter(entries, severity_filter)
     summary = compute_summary(alerts, states, filtered)
-    render_stats(summary)
+
+    with col_stats:
+        render_stats(summary)
 
     # 防御式提示（FR-112）：无效 duplicate_of 引用按普通告警展示并给出提示
     if invalid:
@@ -281,23 +293,25 @@ def render_alert_list(filtered: list, groups: dict) -> None:
     def _on_alert_selected() -> None:
         st.session_state.current_alert_id = st.session_state.alert_selector
 
-    # 队列 = 左「可点选的行」+ 右「来源/风险/状态」两列同高对齐，合成一张表（design §2）。
-    col_pick, col_meta = st.columns([1.05, 1], gap="small", vertical_alignment="top")
-    with col_pick:
-        # 风险色条按选项序号注入（不改 label 文本，见上方注释）
-        ui_theme.queue_row_css(severities)
-        st.radio(
-            "选择一条告警查看详情：",
-            options=[item[0] for item in items],
-            format_func=lambda i: labels_by_id[i],
-            index=None,
-            key="alert_selector",
-            on_change=_on_alert_selected,
-            label_visibility="collapsed",
-        )
-    with col_meta:
-        with st.container(key="queue_meta"):
-            st.markdown("\n\n".join(status_rows), unsafe_allow_html=True)
+    # 队列 = 全宽表格：左「名称 · ID · 聚合标记」+ 右「IP · 等级 · 状态」两列同高对齐。
+    # 放进限高滚动容器：20 条只占一屏高度，不再把整页撑长（纵向布局的关键）。
+    with st.container(height=QUEUE_PANE_HEIGHT, border=False, key="queue_pane"):
+        col_pick, col_meta = st.columns([1, 1.35], gap="small", vertical_alignment="top")
+        with col_pick:
+            # 风险色条按选项序号注入（不改 label 文本，见上方注释）
+            ui_theme.queue_row_css(severities)
+            st.radio(
+                "选择一条告警查看详情：",
+                options=[item[0] for item in items],
+                format_func=lambda i: labels_by_id[i],
+                index=None,
+                key="alert_selector",
+                on_change=_on_alert_selected,
+                label_visibility="collapsed",
+            )
+        with col_meta:
+            with st.container(key="queue_meta"):
+                st.markdown("\n\n".join(status_rows), unsafe_allow_html=True)
 
     # 聚合展开区（FR-109/110）：每个聚合条目下渲染展开/折叠按钮 + 组内明细
     render_group_expanders(filtered, groups)
@@ -436,14 +450,14 @@ def render_detail() -> None:
     st.markdown("<div class='ac-kv'>{}</div>".format(cells), unsafe_allow_html=True)
 
     raw_log = alert.get("raw_log", "")
-    st.markdown("**原始日志**")
+    st.markdown("<div class='ac-sub'>原始日志</div>", unsafe_allow_html=True)
     if len(raw_log) > 300:  # 过长截断展示，不静默丢弃（Edge Case / PRD 5.6）
         st.code(raw_log[:300] + "\n……（日志过长已截断）", language=None)
     else:
         st.code(raw_log or "（无原始日志）", language=None)
 
     context = alert.get("context")
-    st.markdown("**上下文**")
+    st.markdown("<div class='ac-sub'>上下文</div>", unsafe_allow_html=True)
     if context:
         st.json(context)
     else:
@@ -527,25 +541,29 @@ def render_enrichment(result: dict) -> None:
 
 
 def render_export_buttons(alert_id: str, result: dict) -> None:
-    """导出入口（FR-104/105）：JSON + Markdown 两个下载按钮，零写盘（浏览器端下载）。"""
-    st.markdown("**📤 导出研判结果**")
-    col1, col2 = st.columns(2)
-    col1.download_button(
-        "导出 JSON",
-        data=build_export_json(result),
-        file_name="{}-triage.json".format(alert_id),
-        mime="application/json",
-        key="export_json_{}".format(alert_id),
-        use_container_width=True,
-    )
-    col2.download_button(
-        "导出 Markdown",
-        data=build_export_markdown(result),
-        file_name="{}-triage.md".format(alert_id),
-        mime="text/markdown",
-        key="export_md_{}".format(alert_id),
-        use_container_width=True,
-    )
+    """导出入口（FR-104/105）：JSON + Markdown 两个下载按钮，零写盘（浏览器端下载）。
+
+    限宽 560：全宽下两个下载按钮各占 500px，按钮比内容更抢眼。
+    """
+    st.markdown("<div class='ac-sub'>📤 导出研判结果</div>", unsafe_allow_html=True)
+    with st.container(width=560):
+        col1, col2 = st.columns(2, gap="small")
+        col1.download_button(
+            "导出 JSON",
+            data=build_export_json(result),
+            file_name="{}-triage.json".format(alert_id),
+            mime="application/json",
+            key="export_json_{}".format(alert_id),
+            use_container_width=True,
+        )
+        col2.download_button(
+            "导出 Markdown",
+            data=build_export_markdown(result),
+            file_name="{}-triage.md".format(alert_id),
+            mime="text/markdown",
+            key="export_md_{}".format(alert_id),
+            use_container_width=True,
+        )
 
 
 # ── 005 反馈闭环（评估层只读沉淀，不触发任何状态迁移）──
@@ -584,7 +602,7 @@ def render_feedback_entry(alert: dict, result: dict, triage_time: str) -> None:
     已反馈的研判显示「已反馈」提示并禁用按钮（幂等可见化，US1-S4）。
     """
     alert_id = alert["alert_id"]
-    st.markdown("**🗳️ 研判质量反馈**")
+    st.markdown("<div class='ac-sub'>🗳️ 研判质量反馈</div>", unsafe_allow_html=True)
     existing = _feedback_for(alert_id, triage_time)
     if existing is not None:
         st.caption(
@@ -595,26 +613,32 @@ def render_feedback_entry(alert: dict, result: dict, triage_time: str) -> None:
         )
         return
 
-    reason = st.text_input(
-        "反馈理由（可选，≤200 字）",
-        key="fb_reason_{}".format(alert_id),
-        max_chars=200,
-        placeholder="例如：处置优先级过高，实际为误报",
-    )
-    labels = {"useful": "👍 有用", "useless": "👎 无用", "misjudged": "⚠️ 误判"}
-    cols = st.columns(len(FEEDBACK_TYPES))
-    for index, feedback_type in enumerate(FEEDBACK_TYPES):
-        with cols[index]:
-            if st.button(labels[feedback_type], key="fb_{}_{}".format(feedback_type, alert_id)):
-                st.session_state.feedback_records = record_feedback(
-                    st.session_state.feedback_records,
-                    alert,
-                    result,
-                    triage_time,
-                    feedback_type,
-                    reason,
-                )
-                st.rerun()
+    # 限宽 560：理由框与三个按钮在全宽下会被拉成 1000px，读起来像表单而非轻量反馈
+    with st.container(width=560):
+        reason = st.text_input(
+            "反馈理由（可选，≤200 字）",
+            key="fb_reason_{}".format(alert_id),
+            max_chars=200,
+            placeholder="例如：处置优先级过高，实际为误报",
+        )
+        labels = {"useful": "👍 有用", "useless": "👎 无用", "misjudged": "⚠️ 误判"}
+        cols = st.columns(len(FEEDBACK_TYPES), gap="small")
+        for index, feedback_type in enumerate(FEEDBACK_TYPES):
+            with cols[index]:
+                if st.button(
+                    labels[feedback_type],
+                    key="fb_{}_{}".format(feedback_type, alert_id),
+                    use_container_width=True,
+                ):
+                    st.session_state.feedback_records = record_feedback(
+                        st.session_state.feedback_records,
+                        alert,
+                        result,
+                        triage_time,
+                        feedback_type,
+                        reason,
+                    )
+                    st.rerun()
 
 
 def render_feedback_panel() -> None:
@@ -627,13 +651,12 @@ def render_feedback_panel() -> None:
     triaged_count = _triaged_count()
     summary = summarize_feedback(records, triaged_count)
 
-    # 侧栏宽度有限：2×2 而非一行四列，否则每个数字只剩 ~60px、可读性差
-    row1 = st.columns(2, gap="small")
-    row1[0].metric("有用", summary["useful"])
-    row1[1].metric("无用", summary["useless"])
-    row2 = st.columns(2, gap="small")
-    row2[0].metric("误判", summary["misjudged"])
-    row2[1].metric("反馈率", "{:.0%}".format(summary["feedback_rate"]))
+    # 纵向布局下反馈面板为全宽，四个指标可一行排开
+    cols = st.columns(4, gap="small")
+    cols[0].metric("有用", summary["useful"])
+    cols[1].metric("无用", summary["useless"])
+    cols[2].metric("误判", summary["misjudged"])
+    cols[3].metric("反馈率", "{:.0%}".format(summary["feedback_rate"]))
     st.caption("反馈率 = 反馈总数 / 已完成研判数（当前 {} 条研判）".format(triaged_count))
 
     with st.expander("📋 反馈记录（{} 条）".format(summary["total"])):
@@ -716,21 +739,25 @@ def render_history_panel() -> None:
             st.rerun()
 
 
-def _render_block(title: str, items: list, empty_text: str, icon: str) -> None:
-    """结果区三段区块（证据 / 信息缺口 / 处置建议）统一成卡片样式。
+def _render_blocks(blocks: list[tuple[str, list, str, str]]) -> None:
+    """结果区三段区块（证据 / 信息缺口 / 处置建议），合成一张自适应网格。
 
-    用 HTML 列表而非 st.markdown("- ...")：默认列表在深色底上无容器边界，
-    三块会糊成一片；卡片化后分析师能一眼区分「已证实 / 待补充 / 建议动作」。
+    参数为 (标题, 条目, 空状态文案, 图标) 的列表。
+
+    用一次 markdown 输出 CSS grid 而非 st.columns：三张卡在宽屏并列、窄屏自动堆叠，
+    不需要按视口分支；每块高度随内容，不会被拉成等高的空壳。
     """
-    if items:
-        body = "".join("<li>{}</li>".format(html.escape(str(item))) for item in items)
-    else:
-        body = "<li style='color:var(--text-3)'>{}</li>".format(html.escape(empty_text))
-    st.markdown(
-        "<div class='ac-block'><div class='h'>{} {}<span class='n'>{}</span></div>"
-        "<ul>{}</ul></div>".format(icon, html.escape(title), len(items), body),
-        unsafe_allow_html=True,
-    )
+    cards = []
+    for title, items, empty_text, icon in blocks:
+        if items:
+            body = "".join("<li>{}</li>".format(html.escape(str(item))) for item in items)
+        else:
+            body = "<li style='color:var(--text-3)'>{}</li>".format(html.escape(empty_text))
+        cards.append(
+            "<div class='ac-block'><div class='h'>{} {}<span class='n'>{}</span></div>"
+            "<ul>{}</ul></div>".format(icon, html.escape(title), len(items), body)
+        )
+    st.markdown("<div class='ac-blocks'>{}</div>".format("".join(cards)), unsafe_allow_html=True)
 
 
 def _render_triage_actions(alert: dict, state: str) -> None:
@@ -740,45 +767,48 @@ def _render_triage_actions(alert: dict, state: str) -> None:
     """
     analyzing = state == ANALYZING
     has_result = st.session_state.triage_results.get(alert["alert_id"]) is not None
-    btn_col1, btn_col2 = st.columns([1, 1], gap="small")
 
-    with btn_col1:
-        if analyzing:
-            st.button("⏳ 研判中…", disabled=True)
-        else:
-            if state == FAILED:
-                label = "重试研判"
-            elif has_result:
-                # 已有结果时按钮文案必须是「重新研判」——否则「开始研判」会被误读为未研判过
-                label = "重新研判"
+    # 动作条限宽：全宽下两个按钮各占 600px 会显得笨重，且离内容过远
+    with st.container(width=560):
+        btn_col1, btn_col2 = st.columns([1, 1], gap="small")
+
+        with btn_col1:
+            if analyzing:
+                st.button("⏳ 研判中…", disabled=True)
             else:
-                label = "开始 AI 研判"
-            # 已有结果后，「确认」才是唯一主操作；「重新研判」降为次级，避免两个同权重主按钮
-            if st.button(
-                label,
-                key=f"triage_{alert['alert_id']}",
-                use_container_width=True,
-                type="secondary" if has_result else "primary",
-            ):
-                # spinner 提供加载态（FR-004）；完成后 rerun 让结果用新状态渲染
-                with st.spinner("AI 研判中，请稍候…"):
-                    do_triage(alert)
-                st.rerun()
+                if state == FAILED:
+                    label = "重试研判"
+                elif has_result:
+                    # 已有结果时按钮文案必须是「重新研判」——否则「开始研判」会被误读为未研判过
+                    label = "重新研判"
+                else:
+                    label = "开始 AI 研判"
+                # 已有结果后，「确认」才是唯一主操作；「重新研判」降为次级，避免两个同权重主按钮
+                if st.button(
+                    label,
+                    key=f"triage_{alert['alert_id']}",
+                    use_container_width=True,
+                    type="secondary" if has_result else "primary",
+                ):
+                    # spinner 提供加载态（FR-004）；完成后 rerun 让结果用新状态渲染
+                    with st.spinner("AI 研判中，请稍候…"):
+                        do_triage(alert)
+                    st.rerun()
 
-    with btn_col2:
-        if state == REVIEW:
-            if st.button(
-                "✅ 确认研判",
-                key=f"confirm_{alert['alert_id']}",
-                use_container_width=True,
-                type="primary",
-            ):
-                confirm_triage(alert["alert_id"])
-                st.rerun()
-        elif state == CONFIRMED:
-            st.success("已确认 — 该告警处置完成。")
-        else:
-            st.button("确认研判（需先完成研判）", disabled=True, use_container_width=True)
+        with btn_col2:
+            if state == REVIEW:
+                if st.button(
+                    "✅ 确认研判",
+                    key=f"confirm_{alert['alert_id']}",
+                    use_container_width=True,
+                    type="primary",
+                ):
+                    confirm_triage(alert["alert_id"])
+                    st.rerun()
+            elif state == CONFIRMED:
+                st.success("已确认 — 该告警处置完成。")
+            else:
+                st.button("确认研判（需先完成研判）", disabled=True, use_container_width=True)
 
 
 def render_triage_area() -> None:
@@ -832,10 +862,12 @@ def render_triage_area() -> None:
         # 004：上下文丰富（资产 / 历史行为 / 威胁情报；无 enrichment 时不渲染）
         render_enrichment(result)
 
-        # 证据 / 缺口 / 建议：三张同构卡片，而不是三个默认 expander
-        _render_block("证据（直接可见）", result["evidence"], "（无直接证据）", "📌")
-        _render_block("信息缺口 / 推断", result["uncertainties"], "（无明显信息缺口）", "❓")
-        _render_block("处置建议", result["recommendations"], "（无建议）", "💡")
+        # 证据 / 缺口 / 建议：三张同构卡片（宽屏并列、窄屏堆叠）
+        _render_blocks([
+            ("证据（直接可见）", result["evidence"], "（无直接证据）", "📌"),
+            ("信息缺口 / 推断", result["uncertainties"], "（无明显信息缺口）", "❓"),
+            ("处置建议", result["recommendations"], "（无建议）", "💡"),
+        ])
 
         # 导出入口（FR-104/105）：仅 review/confirmed 且有结果时渲染下载按钮
         if state in (REVIEW, CONFIRMED):
@@ -916,19 +948,14 @@ def main() -> None:
 
     render_header()
 
-    # 两栏工作台：左＝队列（计数/筛选/列表），右＝研判主区 + 辅助侧栏（design §2）
-    left, right = st.columns([0.9, 1.6], gap="large")
-    with left:
-        filtered, groups, coverage = render_pipeline()
-        render_alert_list(filtered, groups)
-    with right:
-        main_col, side_col = st.columns([1.6, 1], gap="large")
-        with main_col:
-            render_detail()
-            render_triage_area()
-        with side_col:
-            render_feedback_panel()
-            render_history_panel()
+    # 纵向布局：工具栏 → 队列（限高滚动）→ 工作区，全程单列，不再横向分栏
+    filtered, groups, coverage = render_pipeline()
+    render_alert_list(filtered, groups)
+
+    render_detail()
+    render_triage_area()
+    render_feedback_panel()
+    render_history_panel()
 
     # 页脚：样本基线说明（FR-103）+ 智能聚合覆盖（004 FR-403）
     st.caption(
