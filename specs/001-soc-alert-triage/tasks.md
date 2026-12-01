@@ -6,7 +6,7 @@ description: "Task list for AlertCopilot MVP implementation"
 
 # Tasks: SOC 告警 AI 智能研判（AlertCopilot MVP）
 
-**Input**: Design documents from `docs/001-soc-alert-triage/`
+**Input**: Design documents from `specs/001-soc-alert-triage/`
 
 **Prerequisites**: plan.md（required）、spec.md（required）、research.md、data-model.md、contracts/
 

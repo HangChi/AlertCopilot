@@ -2,7 +2,12 @@
 
 **Branch**: `feat/soc-alert-triage` | **Date**: 2026-12-01 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `docs/001-soc-alert-triage/spec.md`
+**Input**: Feature specification from `specs/001-soc-alert-triage/spec.md`
+
+## 文档目录约定
+
+- `specs/NNN-<name>/`：Spec Kit 特性文档（spec/plan/research/data-model/contracts/tasks/quickstart/checklists）——**工作流约定路径**，`specify` 工具链依赖，必须保留。
+- `docs/`：项目必需文档（PRD 等原始输入），与特性工作流解耦。
 
 ## Summary
 
@@ -47,7 +52,7 @@
 ### Documentation (this feature)
 
 ```text
-docs/001-soc-alert-triage/
+specs/001-soc-alert-triage/
 ├── plan.md              # 本文件
 ├── research.md          # 技术决策（Phase 0）
 ├── data-model.md        # 实体/状态机/映射（Phase 1）

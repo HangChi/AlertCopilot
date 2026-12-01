@@ -1,6 +1,6 @@
 # Contract: alerts.json 数据契约
 
-**属于**: docs/001-soc-alert-triage/contracts/ | **关联**: [data-model.md](../data-model.md) §1.1
+**属于**: specs/001-soc-alert-triage/contracts/ | **关联**: [data-model.md](../data-model.md) §1.1
 
 `data/alerts.json` 由 `scripts/generate_alerts.py` 生成并提交入库。运行时 `services/alert_service.py` 只读该文件。
 
