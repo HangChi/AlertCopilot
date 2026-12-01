@@ -73,7 +73,7 @@ _BASE = """
    主题按钮移到右上角后正好落在它下面，不置 pointer-events:none 就点不到。 */
 [data-testid="stHeader"]{background:transparent;height:0;pointer-events:none;}
 [data-testid="stHeader"]>div{display:none;}
-[data-testid="stMainBlockContainer"]{padding:0 20px 56px !important;max-width:1440px !important;margin:0 auto;}
+[data-testid="stMainBlockContainer"]{padding:8px 20px 56px !important;max-width:1440px !important;margin:0 auto;}
 [data-testid="stMain"]{background:var(--bg);}
 section.main > div{max-width:100%;}
 html,body{font-family:var(--sans);}
@@ -118,12 +118,15 @@ code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);color:v
 .st-key-toolbar [data-testid="stVerticalBlock"]{gap:.35rem;}
 .st-key-toolbar [data-testid="stHorizontalBlock"]{align-items:center;}
 /* 主题按钮是图标按钮：收窄内边距，窄屏下 emoji 才不会被省略号吃掉 */
-.st-key-theme_toggle{padding-top:3px;}
-/* 图标按钮：与左侧状态胶囊同高（22px 胶囊 → 30px 按钮），需要 !important 才压得住默认高度 */
+/* 主题按钮：高度对齐品牌块（44px），横向容器的高度随之取 44，
+   状态胶囊与按钮的中线才与品牌一致。视觉上做成无边框图标，避免 44px 的粗按钮。 */
 .st-key-theme_toggle button{
-  height:30px !important;min-height:30px !important;padding:0 2px !important;
-  justify-content:center;font-size:12px;border-radius:7px !important;
+  height:44px !important;min-height:44px !important;width:42px;
+  padding:0 !important;justify-content:center;font-size:15px;
+  background:transparent !important;border:0 !important;color:var(--text-2) !important;
+  border-radius:8px !important;
 }
+.st-key-theme_toggle button:hover{background:var(--surface-2) !important;}
 
 /* ── 按钮 ── */
 [data-testid="stButton"]>button,[data-testid="stDownloadButton"]>button{
@@ -276,18 +279,28 @@ _QUEUE_META = """
 """
 
 _HEADER = """
-.ac-head{padding:12px 0 13px;}
-.ac-rule{height:1px;background:var(--line);margin:0 0 14px;}
-.ac-head .row{display:flex;align-items:center;gap:12px;}
-.ac-head .disc{margin-top:9px;font-size:11.5px;line-height:1.6;color:var(--text-3);}
-.ac-head .brand{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;
+.ac-rule{height:1px;background:var(--line);margin:12px 0 9px;}
+.ac-note{font-size:11.5px;line-height:1.6;color:var(--text-3);margin:0 0 16px;}
+
+/* ── 头部横排：品牌 / 状态胶囊 / 主题按钮同处一个 flex 行，天然共行居中 ── */
+/* 横向容器的高度会被压到最高子项（按钮 30px），品牌块 44px 因此被截断。
+   显式给高度 + center，三者才能共用同一条中线。标题设为单行省略，高度稳定。 */
+.st-key-headrow{width:100%;align-items:center;}
+/* 容器内容框比行顶低 8px（Streamlit 容器内边距），品牌与胶囊同处其中因而一致；
+   按钮是按行顶对齐的，需补同样的偏移才能与它们共用中线。 */
+.st-key-theme_toggle{transform:translateY(8px);}
+.st-key-headrow [data-testid="stElementContainer"]:first-child{flex:1 1 auto;min-width:0;}
+.ac-brand{display:flex;align-items:center;gap:12px;min-width:0;}
+.ac-brand .tt{min-width:0;}
+.ac-brand .tt span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ac-pills{display:flex;align-items:center;gap:6px;white-space:nowrap;}
+.ac-brand .brand{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;
   background:linear-gradient(145deg,var(--ac),#7C4DFF);box-shadow:0 4px 14px -6px var(--ac);flex:none;}
-.ac-head .brand svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:1.9;
+.ac-brand .brand svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:1.9;
   stroke-linecap:round;stroke-linejoin:round;}
-.ac-head .tt{min-width:0;}
-.ac-head .tt b{display:block;font-size:16px;font-weight:640;letter-spacing:-.015em;color:var(--text);}
-.ac-head .tt span{font-size:11.5px;color:var(--text-3);}
-.ac-head .meta{margin-left:auto;display:flex;align-items:center;gap:6px;}
+.ac-brand .tt{min-width:0;}
+.ac-brand .tt b{display:block;font-size:16px;font-weight:640;letter-spacing:-.015em;color:var(--text);}
+.ac-brand .tt span{font-size:11.5px;color:var(--text-3);}
 .ac-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;
   font-size:11px;font-weight:500;border:1px solid var(--line);background:var(--surface-2);color:var(--text-2);}
 .ac-pill.info{color:var(--ac);background:var(--ac-soft);border-color:var(--ac-line);}
@@ -443,22 +456,24 @@ def queue_row_css(severities: list[str]) -> None:
         _style("".join(rules))
 
 
-def header_html(mode: str) -> str:
-    """顶部品牌条（替代 st.title + 两行说明）。mode: real|mock。"""
+def brand_html() -> str:
+    """头部左侧：品牌标识 + 产品名 + 一句话定位。"""
+    return """
+<div class="ac-brand">
+  <div class="brand"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 3.2v5.3c0 4.4-3.1 8.3-7.5 9.8-4.4-1.5-7.5-5.4-7.5-9.8V6.2L12 3z"/>
+  <path d="M9.2 12.2l2 2 3.6-4"/></svg></div>
+  <div class="tt"><b>AlertCopilot</b><span>AI 安全告警智能研判 · 面向 SOC 分析师，AI 辅助研判，人保留最终决策</span></div>
+</div>"""
+
+
+def pills_html(mode: str) -> str:
+    """头部右侧状态胶囊：研判模式 + 数据来源。mode: real|mock。"""
     label = "模拟研判" if mode == "mock" else "真实模型研判"
     tone = "warn" if mode == "mock" else "ok"
     return """
-<div class="ac-head">
-  <div class="row">
-    <div class="brand"><svg viewBox="0 0 24 24"><path d="M12 3l7.5 3.2v5.3c0 4.4-3.1 8.3-7.5 9.8-4.4-1.5-7.5-5.4-7.5-9.8V6.2L12 3z"/>
-    <path d="M9.2 12.2l2 2 3.6-4"/></svg></div>
-    <div class="tt"><b>AlertCopilot</b><span>AI 安全告警智能研判 · 面向 SOC 分析师，AI 辅助研判，人保留最终决策</span></div>
-    <div class="meta">
-      <span class="ac-pill {tone}">{label}</span>
-      <span class="ac-pill warn">模拟数据</span>
-    </div>
-  </div>
-  <div class="disc">⚠️ 当前展示为模拟数据（scripts/generate_alerts.py 生成），仅用于演示与验证，不代表真实环境告警分布或准确率。</div>
+<div class="ac-pills">
+  <span class="ac-pill {tone}">{label}</span>
+  <span class="ac-pill warn">模拟数据</span>
 </div>""".format(tone=tone, label=label)
 
 

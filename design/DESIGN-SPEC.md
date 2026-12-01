@@ -289,3 +289,22 @@
 > 按钮在工具栏（y≈130）时无感，一旦移到右上角（y≈14）就完全点不动。
 > 必须 `[data-testid="stHeader"]{pointer-events:none}`。
 > 这个坑只能靠浏览器实测发现——`at.button` 单测和肉眼截图都看不出来。
+
+### 细节修订（2026-12-01 第六版）：头部三者真正对齐
+
+**现象**：主题按钮比状态胶囊高出 20px。
+
+**排查过程（值得记录，前三种方案都失败）**：
+1. `st.columns([1, 0.06], vertical_alignment="center")` → 差 8px。列本身不拉伸。
+2. `:has(.ac-head)` + `align-items:stretch` + 列内 flex 居中 → 反而更糟：
+   Streamlit 在 `stMarkdown` 内层的 flex 包装会把**列高压到 35px**（内容 51px），
+   容器高度失真，`top:50%` 这类相对定位全部算错。
+3. 绝对定位 `.st-key-theme_toggle{position:absolute;top:50%}` → 基准容器高度仍是 35px，无效。
+
+**最终方案**：`st.container(horizontal=True, key="headrow")` 把品牌 / 胶囊 / 按钮放进
+**同一个 flex 行**（兄弟节点天然共线），再解决两个残余问题：
+- 横向容器高度取「最高子项」= 按钮高度 → 把按钮设为 44px（= 品牌块高度），行高随之为 44；
+- Streamlit 容器内容框比行顶低 8px，品牌与胶囊在其中一致，按钮按行顶对齐 → 用
+  `transform:translateY(8px)` 补偿（不能用 padding，会撑高行、连带推下其它元素）。
+
+**验收**：760 / 860 / 1024 / 1240 / 1500 五档，`brand / pills / btn` 中线全部 = 49px。

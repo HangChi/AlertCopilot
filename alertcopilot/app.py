@@ -159,14 +159,23 @@ def render_header() -> None:
     """顶部品牌条（替代 st.title：一屏之内把「产品/模式/数据声明」压到一行）。"""
     # 头部：左＝品牌/说明/声明，右＝主题切换（右上角）。横线单独整宽绘制，
     # 否则分栏后横线只延伸到左列边界。
-    col_head, col_theme = st.columns([1, 0.06], gap="small", vertical_alignment="top")
-    with col_head:
+    # 品牌 / 状态胶囊 / 主题按钮同处一个横向容器：三者是同一 flex 行的兄弟节点，
+    # 天然共行居中。此前用 st.columns 分列时，Streamlit 内层 flex 包装会把列高压到
+    # 35px（内容 51px），按钮比胶囊高出一截，怎么调 padding 都对不齐。
+    with st.container(horizontal=True, key="headrow", vertical_alignment="center"):
+        st.markdown(ui_theme.brand_html(), unsafe_allow_html=True)
         st.markdown(
-            ui_theme.header_html(st.session_state.provider_mode), unsafe_allow_html=True
+            ui_theme.pills_html(st.session_state.provider_mode), unsafe_allow_html=True
         )
-    with col_theme:
         _render_theme_toggle()
+
     st.markdown("<div class='ac-rule'></div>", unsafe_allow_html=True)
+    # 数据来源声明（FR-010）：置于横线之下，文字不与线相贴
+    st.markdown(
+        "<div class='ac-note'>⚠️ 当前展示为模拟数据（scripts/generate_alerts.py 生成），"
+        "仅用于演示与验证，不代表真实环境告警分布或准确率。</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def _render_theme_toggle() -> None:
@@ -176,7 +185,6 @@ def _render_theme_toggle() -> None:
         "🌙" if dark else "☀️",
         key="theme_toggle",
         help="切换到浅色主题" if dark else "切换到深色主题",
-        use_container_width=True,
     ):
         st.session_state.theme = "light" if dark else "dark"
         st.rerun()
