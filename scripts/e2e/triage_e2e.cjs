@@ -11,6 +11,11 @@
  *   7. real 模式无「模拟研判」标注（FR-010）
  *   8. 确认研判 → 状态变「已确认」且列表同步（FR-007）
  *
+ * 002 追加回归断言（specs/002-enhancements/quickstart.md VS-101/102/105，仅静态可见元素，不依赖模型输出）：
+ *   9. 顶部统计三数字渲染（告警总数/高风险/待研判）——聚合后口径初始 24/3/24
+ *   10. 聚合条目「+N 重复」标识存在（FR-108）
+ *   11. 筛选器选项存在（全部/HIGH/MEDIUM/LOW）
+ *
  * 前置：
  *   - 应用已启动：streamlit run alertcopilot/app.py --server.port 8601（默认端口可用 APP_URL 覆盖）
  *   - AI_PROVIDER=real 且 .env 已配置 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL
@@ -51,6 +56,24 @@ const log = (name, ok, detail = "") => {
   const body = await page.innerText("body");
   log("real mode badge", body.includes("真实模型研判"), "顶部应显示真实模型研判");
   log("simulated data badge", body.includes("模拟数据"));
+
+  // 002 追加断言 9：顶部统计三数字（聚合后口径初始 24/3/24，VS-102）
+  log(
+    "stats three numbers",
+    body.includes("告警总数") && body.includes("高风险") && body.includes("待研判"),
+    "顶部统计应渲染总数/高风险/待研判"
+  );
+
+  // 002 追加断言 10：聚合条目「+N 重复」标识（FR-108，VS-105）
+  log(
+    "aggregate badge present",
+    /\+1 重复|\+2 重复/.test(body),
+    "列表应含聚合条目「+N 重复」标识"
+  );
+
+  // 002 追加断言 11：筛选器选项存在（VS-101）
+  const filterLabels = await page.locator('label:has-text("全部"), label:has-text("HIGH"), label:has-text("MEDIUM"), label:has-text("LOW")').count();
+  log("filter options present", filterLabels >= 4, `筛选器选项数=${filterLabels}`);
 
   const radios = await page.locator('input[type="radio"]').count();
   log("alert list >=5", radios >= 5, `radio count=${radios}`);
