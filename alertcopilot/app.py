@@ -307,16 +307,18 @@ def render_history_panel() -> None:
     if not history:
         st.caption("本会话尚未完成研判——完成研判后记录将出现在这里。")
         return
-    for entry in history:
+    for idx, entry in enumerate(history):
         confirmed = "✅ 已确认" if entry.get("confirmed") else "⏳ 待确认"
-        label = "{} · {} · {} · {} · {}".format(
+        label = "{} · {} · {} · {} · {} · {}".format(
             entry["alert_id"],
             entry["alert_name"],
             DISPOSITION_LABELS.get(entry.get("disposition"), entry.get("disposition")),
             entry.get("risk_level"),
+            entry.get("triage_time", ""),
             confirmed,
         )
-        if st.button(label, key="history_{}".format(entry["alert_id"])):
+        # key 带序号保证唯一（H-1 重复研判会追加同 alert_id 多条记录，纯 alert_id 会冲突）
+        if st.button(label, key="history_{}_{}".format(idx, entry["alert_id"])):
             # FR-107：仅切换当前告警，MUST NOT 调 transition
             st.session_state.current_alert_id = entry["alert_id"]
             st.rerun()
